@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NCQL 桥梁智能问答</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f6fa;
+    --card: #ffffff;
+    --line: #e4e9f0;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --ok: #059669;
+    --warn: #d97706;
+    --danger: #dc2626;
+    --shadow: 0 1px 3px rgba(16,24,40,.06), 0 8px 24px rgba(16,24,40,.04);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    display: flex; overflow: hidden;
+  }
+
+  /* ---------- 侧边栏 ---------- */
+  aside {
+    width: 288px; flex: 0 0 288px; background: var(--card);
+    border-right: 1px solid var(--line); display: flex; flex-direction: column;
+    padding: 22px 18px 16px; overflow-y: auto;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 26px; }
+  .logo {
+    width: 40px; height: 40px; border-radius: 11px; background: var(--accent);
+    color: #fff; display: grid; place-items: center; font-size: 20px; font-weight: 700;
+    box-shadow: 0 6px 14px rgba(37,99,235,.22);
+  }
+  .brand h1 { margin: 0; font-size: 16px; letter-spacing: .2px; }
+  .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .section-title {
+    font-size: 11px; font-weight: 700; letter-spacing: 1.2px; color: #9ca3af;
+    text-transform: uppercase; margin: 0 0 10px 2px;
+  }
+  .seg { display: flex; background: #f1f5f9; border-radius: 9px; padding: 3px; margin-bottom: 24px; }
+  .seg button {
+    flex: 1; border: 0; background: transparent; color: var(--muted); font-size: 12.5px;
+    padding: 7px 4px; border-radius: 7px; cursor: pointer; transition: .15s;
+  }
+  .seg button.active { background: #fff; color: var(--accent); font-weight: 600; box-shadow: 0 1px 4px rgba(16,24,40,.1); }
+  .quick { display: flex; flex-direction: column; gap: 7px; margin-bottom: 24px; }
+  .quick button {
+    text-align: left; border: 1px solid var(--line); background: #fff; color: var(--text);
+    padding: 9px 11px; border-radius: 9px; cursor: pointer; font-size: 13px; transition: .15s;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .quick button:hover { border-color: #bfdbfe; background: var(--accent-soft); color: var(--accent); }
+  .quick button span { color: #93c5fd; font-size: 11px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 10px; }
+  .stat {
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fbfcfe;
+  }
+  .stat b { display: block; font-size: 19px; line-height: 1.2; color: var(--text); }
+  .stat small { color: var(--muted); font-size: 11px; }
+  .stat.problem b { color: var(--danger); }
+  .stat.anomaly b { color: var(--warn); }
+  .aside-foot {
+    margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line);
+    font-size: 11px; color: #9ca3af; line-height: 1.7;
+  }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 5px; }
+
+  /* ---------- 主区域 ---------- */
+  main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  header {
+    height: 64px; flex: 0 0 64px; background: var(--card); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; padding: 0 24px; gap: 12px;
+  }
+  header h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .badge {
+    font-size: 11px; padding: 3px 9px; border-radius: 20px; background: var(--accent-soft);
+    color: var(--accent); font-weight: 600;
+  }
+  .header-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .btn {
+    border: 1px solid var(--line); background: #fff; color: var(--muted); border-radius: 8px;
+    padding: 6px 11px; font-size: 12px; cursor: pointer; transition: .15s;
+  }
+  .btn:hover { color: var(--accent); border-color: #bfdbfe; }
+  .btn.on { color: var(--accent); background: var(--accent-soft); border-color: #bfdbfe; }
+
+  #log { flex: 1; overflow-y: auto; padding: 26px max(24px, calc((100% - 760px)/2)); }
+  .msg { display: flex; gap: 12px; margin-bottom: 22px; }
+  .msg.me { flex-direction: row-reverse; }
+  .avatar {
+    flex: 0 0 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+    font-size: 12px; font-weight: 700; background: #eef2f7; color: var(--muted);
+  }
+  .msg.me .avatar { background: var(--accent); color: #fff; }
+  .bubble {
+    max-width: 86%; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 15px; box-shadow: var(--shadow); white-space: pre-wrap; word-break: break-word;
+  }
+  .msg.me .bubble { background: var(--accent-soft); border-color: #dbeafe; }
+  .meta { font-size: 11px; color: #9ca3af; margin-top: 8px; display: flex; gap: 12px; align-items: center; }
+  .meta button { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 11px; padding: 0; }
+  details.sql { margin-top: 9px; font-size: 11.5px; color: var(--muted); }
+  details.sql summary { cursor: pointer; color: var(--accent); }
+  details.sql pre {
+    background: #f8fafc; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px;
+    white-space: pre-wrap; word-break: break-all; font: 11.5px/1.55 Consolas, Monaco, monospace; margin: 8px 0 0;
+  }
+  .thinking { color: var(--muted); font-size: 12px; }
+
+  .composer {
+    flex: 0 0 auto; padding: 14px 24px 20px; background: var(--card); border-top: 1px solid var(--line);
+  }
+  .composer-inner { max-width: 760px; margin: 0 auto; display: flex; gap: 10px; }
+  textarea {
+    flex: 1; resize: none; height: 46px; padding: 12px 14px; border: 1px solid var(--line);
+    border-radius: 10px; font: inherit; outline: none; background: #fbfcfe;
+  }
+  textarea:focus { border-color: var(--accent); background: #fff; box-shadow: 0 0 0 3px rgba(37,99,235,.08); }
+  .send {
+    border: 0; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600;
+    padding: 0 24px; cursor: pointer; transition: .15s;
+  }
+  .send:hover { background: #1d4ed8; }
+  .send:disabled { opacity: .55; cursor: default; }
+  .tip { max-width: 760px; margin: 8px auto 0; font-size: 11px; color: #9ca3af; text-align: center; }
+
+  @media (max-width: 820px) {
+    aside { display: none; }
+    #log { padding: 18px 14px; }
+    .composer { padding: 12px 14px 16px; }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand">
+    <div class="logo">桥</div>
+    <div><h1>NCQL 桥梁问答</h1><p>智能核查助手 · v1.0</p></div>
+  </div>
+
+  <div class="section-title">数据源</div>
+  <div class="seg">
+    <button id="src-db" class="active" onclick="setSource('db')">真实数据库</button>
+    <button id="src-demo" onclick="setSource('demo')">演示数据</button>
+  </div>
+
+  <div class="section-title">快捷提问</div>
+  <div class="quick" id="quick">
+    <button onclick="ask(this.dataset.q)" data-q="查出来有问题的桥梁有哪些"><span>01</span>查出来有问题的桥梁有哪些</button>
+    <button onclick="ask(this.dataset.q)" data-q="异常的桥梁有多少个"><span>02</span>异常的桥梁有多少个</button>
+    <button onclick="ask(this.dataset.q)" data-q="正常的桥梁有多少个"><span>03</span>正常的桥梁有多少个</button>
+    <button onclick="ask(this.dataset.q)" data-q="未核查的桥梁有多少个"><span>04</span>未核查的桥梁有多少个</button>
+    <button onclick="ask(this.dataset.q)" data-q="一共有多少座有问题的桥梁"><span>05</span>一共有多少座有问题的桥梁</button>
+    <button onclick="ask(this.dataset.q)" data-q="按乡镇统计问题桥梁数量"><span>06</span>按乡镇统计问题桥梁数量</button>
+    <button onclick="ask(this.dataset.q)" data-q="醴陵市有多少问题桥梁"><span>07</span>醴陵市有多少问题桥梁</button>
+    <button onclick="ask(this.dataset.q)" data-q="炎陵县有多少问题桥梁"><span>08</span>炎陵县有多少问题桥梁</button>
+    <button onclick="ask(this.dataset.q)" data-q="鸭婆桥有什么问题"><span>09</span>鸭婆桥有什么问题</button>
+    <button onclick="ask(this.dataset.q)" data-q="没有问题的桥梁有哪些"><span>10</span>没有问题的桥梁有哪些</button>
+  </div>
+
+  <div class="section-title">数据概览</div>
+  <div class="stats">
+    <div class="stat"><b id="st-total">—</b><small>NCQL 记录</small></div>
+    <div class="stat anomaly"><b id="st-anomaly">—</b><small>异常桥梁</small></div>
+    <div class="stat problem"><b id="st-problem">—</b><small>问题桥梁</small></div>
+    <div class="stat"><b id="st-normal">—</b><small>正常/无异常</small></div>
+    <div class="stat"><b id="st-review">—</b><small>已核查</small></div>
+    <div class="stat problem"><b id="st-unreviewed">—</b><small>未核查</small></div>
+    <div class="stat"><b id="st-region">—</b><small>覆盖乡镇</small></div>
+    <div class="stat"><b id="st-city">—</b><small>覆盖区县</small></div>
+  </div>
+
+  <div class="aside-foot">
+    <div><span class="dot"></span><span id="status">正在连接…</span></div>
+    所有查询强制限定 project_code='NCQL'<br>用户输入仅作参数绑定，防止注入
+  </div>
+</aside>
+
+<main>
+  <header>
+    <h2>桥梁核查问答</h2>
+    <span class="badge">NCQL 项目</span>
+    <span class="badge" id="src-badge">真实数据库</span>
+    <div class="header-actions">
+      <button class="btn" id="sql-toggle" onclick="toggleSql()">显示 SQL</button>
+      <button class="btn" onclick="clearLog()">清空对话</button>
+    </div>
+  </header>
+
+  <div id="log">
+    <div class="msg">
+      <div class="avatar">AI</div>
+      <div class="bubble">您好，我可以直接查询桥梁数据。试着问我：
+· 查出来有问题的桥梁有哪些
+· 一共有多少座有问题的桥梁
+· 按乡镇统计问题桥梁数量
+
+注意区分：“异常”指 InSAR 形变异常（1637 座），“正常/无异常”指无 InSAR 异常（314 座）；“有问题”指隐患等级 ≥ 1（14 座），“没有问题”指隐患等级 < 1（1937 座）；“未核查”指 review 不在 1/2 中（当前 0 座）。
+我只学习本项目的数据，与 NCQL 桥梁核查无关的问题我不会回答。</div>
+    </div>
+  </div>
+
+  <div class="composer">
+    <div class="composer-inner">
+      <textarea id="q" placeholder="输入你的问题，按 Enter 发送…"></textarea>
+      <button class="send" id="send" onclick="ask()">发送</button>
+    </div>
+    <div class="tip">Enter 发送 · Shift+Enter 换行 · 点击左侧快捷提问可直接查询</div>
+  </div>
+</main>
+
+<script>
+const log = document.getElementById('log');
+const q = document.getElementById('q');
+let source = 'db';
+let showSql = false;
+
+function scroll() { log.scrollTop = log.scrollHeight; }
+
+function addMessage(role, text, extra) {
+  const div = document.createElement('div');
+  div.className = 'msg' + (role === '我' ? ' me' : '');
+  const avatar = document.createElement('div');
+  avatar.className = 'avatar';
+  avatar.textContent = role === '我' ? '我' : 'AI';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = text;
+
+  if (extra && extra.sql) {
+    const d = document.createElement('details');
+    d.className = 'sql';
+    if (showSql) d.open = true;
+    const s = document.createElement('summary');
+    s.textContent = '查看执行的 SQL';
+    const pre = document.createElement('pre');
+    pre.textContent = extra.sql + '\n\n参数: ' + JSON.stringify(extra.params || []);
+    d.append(s, pre);
+    bubble.append(d);
+  }
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  if (role !== '我' && text) {
+    const copy = document.createElement('button');
+    copy.textContent = '复制回答';
+    copy.onclick = () => navigator.clipboard.writeText(text).then(() => { copy.textContent = '已复制'; setTimeout(() => copy.textContent = '复制回答', 1200); });
+    meta.append(copy);
+  }
+  bubble.append(meta);
+  div.append(avatar, bubble);
+  log.append(div);
+  scroll();
+}
+
+async function ask(preset) {
+  const text = (preset || q.value).trim();
+  if (!text) return;
+  q.value = '';
+  addMessage('我', text);
+  const btn = document.getElementById('send');
+  btn.disabled = true;
+  const waiting = document.createElement('div');
+  waiting.className = 'msg';
+  waiting.innerHTML = '<div class="avatar">AI</div><div class="bubble thinking">正在查询…</div>';
+  log.append(waiting);
+  scroll();
+  try {
+    const r = await fetch('/api/ask', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({question: text, source: source})
+    });
+    const data = await r.json();
+    waiting.remove();
+    if (data.error) addMessage('AI', '查询失败：' + data.error);
+    else addMessage('AI', data.answer, data);
+  } catch (e) {
+    waiting.remove();
+    addMessage('AI', '请求失败：' + e);
+  }
+  btn.disabled = false;
+  q.focus();
+}
+
+function setSource(next) {
+  source = next;
+  document.getElementById('src-db').classList.toggle('active', next === 'db');
+  document.getElementById('src-demo').classList.toggle('active', next === 'demo');
+  document.getElementById('src-badge').textContent = next === 'db' ? '真实数据库' : '演示数据（3条）';
+  loadStats();
+}
+
+function toggleSql() {
+  showSql = !showSql;
+  document.getElementById('sql-toggle').classList.toggle('on', showSql);
+  document.getElementById('sql-toggle').textContent = showSql ? '隐藏 SQL' : '显示 SQL';
+  document.querySelectorAll('details.sql').forEach(d => d.open = showSql);
+}
+
+function clearLog() { log.innerHTML = ''; }
+
+async function loadStats() {
+  document.getElementById('status').textContent = '正在加载统计…';
+  try {
+    const r = await fetch('/api/stats?source=' + source);
+    const d = await r.json();
+    if (d.error) throw new Error(d.error);
+    document.getElementById('st-total').textContent = d.total ?? '—';
+    document.getElementById('st-anomaly').textContent = d.anomaly ?? '—';
+    document.getElementById('st-normal').textContent = d.normal ?? '—';
+    document.getElementById('st-review').textContent = d.reviewed ?? '—';
+    document.getElementById('st-unreviewed').textContent = d.unreviewed ?? '—';
+    document.getElementById('st-problem').textContent = d.problem ?? '—';
+    document.getElementById('st-region').textContent = d.regions ?? '—';
+    document.getElementById('st-city').textContent = d.cities ?? '—';
+    document.getElementById('status').textContent = source === 'db' ? '数据库连接正常' : '演示数据已就绪';
+  } catch (e) {
+    document.getElementById('status').textContent = '统计加载失败';
+  }
+}
+
+q.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); }
+});
+window.addEventListener('load', loadStats);
+scroll();
+</script>
+</body>
+</html>

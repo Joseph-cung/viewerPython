@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+
+# 本地配置与密钥（正式配置见 config/llm.yaml 模板）
+.env
+config/llm.local.yaml
+*.local.yaml
+
+# 运行产物
+*.log
+~/.qa_cache/

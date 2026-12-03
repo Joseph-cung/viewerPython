@@ -1,0 +1,69 @@
+# ============================================================================
+# 大模型接入配置
+#
+# 切换服务商：只改下面 active 这一行，指向 profiles 里任意一个名字。
+# 换地址/模型/超时：直接改对应 profile 的字段。
+# 改完重启服务生效（python main.py serve --port 8771）。
+#
+# 敏感信息不要写在本文件（本文件会进版本库）。真实 api_key 放在同目录的
+# llm.local.yaml 里，该文件已在 .gitignore 中排除，只需写要覆盖的字段：
+#
+#     # config/llm.local.yaml
+#     profiles:
+#       vllm-intranet:
+#         api_key: "sk-真实密钥"
+#
+# 也支持环境变量插值 ${VAR}，容器化部署时用这个更安全。
+# ============================================================================
+
+active: ollama-local
+
+profiles:
+
+  # ---- 本机开发：Ollama ------------------------------------------------
+  ollama-local:
+    provider: ollama                    # ollama 原生协议
+    base_url: http://127.0.0.1:11434
+    model: qwen2.5:3b
+    api_key: ""
+    timeout: 20                         # 单次请求超时（秒）
+    temperature: 0                      # 抽取任务必须为 0，保证结果稳定
+    max_tokens: 300
+
+  # ---- 公司内网：vLLM / LM Studio / Xinference 等 OpenAI 兼容服务 -------
+  # 只要服务提供 /v1/chat/completions 就能接，不需要改代码。
+  vllm-intranet:
+    provider: openai                    # OpenAI 兼容协议
+    base_url: http://10.0.0.10:8000     # 带不带 /v1 都可以，程序会自动补全
+    model: Qwen2.5-7B-Instruct
+    api_key: "${QA_LLM_API_KEY}"
+    timeout: 30
+    temperature: 0
+    max_tokens: 300
+
+  # ---- 云端 API（仅在允许出网时使用）----------------------------------
+  deepseek:
+    provider: openai
+    base_url: https://api.deepseek.com
+    model: deepseek-chat
+    api_key: "${QA_LLM_API_KEY}"
+    timeout: 30
+    temperature: 0
+    max_tokens: 300
+
+  # ---- 关闭模型，纯规则模式 -------------------------------------------
+  # active 设成 none 即可，无需注释其他配置。
+  none:
+    provider: none
+    base_url: ""
+    model: ""
+    api_key: ""
+    timeout: 5
+    temperature: 0
+    max_tokens: 0
+
+# 全局开关，可被环境变量 QA_LLM_ENABLED 覆盖
+defaults:
+  enabled: true
+  # 模型不可用时是否静默降级回规则结果（强烈建议保持 true）
+  fallback_to_rules: true

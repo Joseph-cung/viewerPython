@@ -19,8 +19,80 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+try:
+    import yaml
+except ImportError:  # pragma: no cover - 没有 pyyaml 时退回环境变量/内置默认值
+    yaml = None  # type: ignore[assignment]
+
 _IDENT = re.compile(r"^[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*$")
 _QUALIFIED = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*\.)?[A-Za-z_][A-Za-z0-9_]*$")
+_ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+PROVIDERS = ("ollama", "openai", "none")
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    """浅层覆盖 + 嵌套 dict 合并；override 优先。"""
+    out = dict(base or {})
+    for key, value in (override or {}).items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def _interpolate(value: Any) -> Any:
+    """把 ${VAR} 替换成环境变量值，未定义时置空（避免把字面量当密钥发出去）。"""
+    if isinstance(value, str):
+        return _ENV_REF.sub(lambda m: os.getenv(m.group(1), ""), value)
+    if isinstance(value, dict):
+        return {k: _interpolate(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_interpolate(v) for v in value]
+    return value
+
+
+def llm_config_dir() -> Path:
+    """大模型配置文件所在目录；可用 QA_LLM_CONFIG_DIR 指向部署目录。"""
+    raw = os.getenv("QA_LLM_CONFIG_DIR")
+    if raw:
+        return Path(raw).expanduser()
+    return Path(__file__).resolve().parent.parent / "config"
+
+
+def load_llm_profile() -> tuple[dict[str, Any], str]:
+    """读取 config/llm.yaml 与 llm.local.yaml，返回 (生效 profile, 来源说明)。
+
+    优先级：llm.local.yaml > llm.yaml > 内置默认值。
+    文件缺失、pyyaml 未安装、格式错误都静默降级，不影响规则主路径。
+    """
+    base = llm_config_dir()
+    merged: dict[str, Any] = {}
+    sources: list[str] = []
+    if yaml is not None:
+        for name in ("llm.yaml", "llm.local.yaml"):
+            path = base / name
+            if not path.is_file():
+                continue
+            try:
+                data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            except Exception:
+                continue
+            if isinstance(data, dict):
+                merged = _deep_merge(merged, data)
+                sources.append(name)
+    merged = _interpolate(merged)
+
+    profiles = merged.get("profiles")
+    active = str(merged.get("active") or "")
+    profile: dict[str, Any] = {}
+    if isinstance(profiles, dict) and isinstance(profiles.get(active), dict):
+        profile = profiles[active]
+    profile = _deep_merge(merged.get("defaults") or {}, profile)
+
+    where = f"{base.name}/{' + '.join(sources)}" if sources else "内置默认值"
+    return profile, f"{active or '(未指定)'} · {where}"
 
 
 def _safe_identifier(value: str, label: str) -> str:
@@ -75,11 +147,17 @@ class Config:
     # NCQL review 字段中代表“已核查”的取值；其余（含 0/NULL）视为未核查
     review_done_values: tuple[str, ...] = ("1", "2")
 
-    # 本地大模型兜底（Ollama）：规则无法确定时启用；可用 QA_LLM_ENABLED=0 关闭
+    # 本地/内网大模型兜底：配置文件在 config/llm.yaml，改 active 即可切换服务商
+    # 环境变量 QA_LLM_* 优先级最高，可临时覆盖不重启配置
     llm_enabled: bool = True
+    llm_provider: str = "ollama"        # ollama | openai | none
     llm_url: str = "http://127.0.0.1:11434"
     llm_model: str = "qwen2.5:3b"
+    llm_api_key: str = ""
     llm_timeout: int = 20
+    llm_temperature: float = 0.0
+    llm_max_tokens: int = 300
+    llm_source: str = ""                # 当前生效的 profile 与配置文件来源
 
     cache_dir: Path = field(default_factory=lambda: Path.home() / ".qa_cache")
 
@@ -96,6 +174,34 @@ class Config:
                 setattr(self, attr, _safe_column(value, attr))
         if self.problem_mode not in {"auto", "nonzero", "true", "nonempty", "values"}:
             raise ValueError(f"不支持的 problem_mode: {self.problem_mode}")
+        if self.llm_provider not in PROVIDERS:
+            raise ValueError(f"不支持的 llm_provider: {self.llm_provider}（可选 {', '.join(PROVIDERS)}）")
+        if self.llm_provider == "none":
+            self.llm_enabled = False
+
+    @property
+    def llm_endpoint(self) -> str:
+        """OpenAI 兼容服务的 chat/completions 地址，自动补全 /v1 与路径。"""
+        base = (self.llm_url or "").strip().rstrip("/")
+        if not base:
+            return ""
+        if base.endswith("/chat/completions"):
+            return base
+        if base.endswith("/v1"):
+            return base + "/chat/completions"
+        return base + "/v1/chat/completions"
+
+    @property
+    def llm_models_url(self) -> str:
+        """探测服务可用性的地址。"""
+        base = (self.llm_url or "").strip().rstrip("/")
+        if not base:
+            return ""
+        if self.llm_provider == "openai":
+            if base.endswith("/v1"):
+                return base + "/models"
+            return base + "/v1/models"
+        return base + "/api/tags"
 
     @property
     def dsn(self) -> dict[str, Any]:
@@ -114,6 +220,16 @@ class Config:
         def env(name: str, default: str) -> str:
             value = os.getenv("QA_" + name)
             return default if value is None or value == "" else value
+
+        # 大模型参数：config/llm.yaml 给底，环境变量 QA_LLM_* 覆盖
+        profile, llm_source = load_llm_profile()
+        env_keys = [
+            k for k in os.environ
+            if k.startswith("QA_LLM_") and k != "QA_LLM_CONFIG_DIR"
+        ]
+        if env_keys:
+            llm_source += f"（环境变量覆盖 {len(env_keys)} 项）"
+        enabled_default = "1" if profile.get("enabled", True) else "0"
 
         kwargs: dict[str, Any] = {
             "host": env("HOST", "127.0.0.1"),
@@ -140,10 +256,15 @@ class Config:
             "problem_mode": env("PROBLEM_MODE", "auto").lower(),
             "problem_min_level": int(env("PROBLEM_MIN_LEVEL", "1")),
             "cache_dir": Path(env("CACHE_DIR", str(Path.home() / ".qa_cache"))),
-            "llm_enabled": env("LLM_ENABLED", "1").lower() not in {"0", "false", "no", "off"},
-            "llm_url": env("LLM_URL", "http://127.0.0.1:11434"),
-            "llm_model": env("LLM_MODEL", "qwen2.5:3b"),
-            "llm_timeout": int(env("LLM_TIMEOUT", "20")),
+            "llm_enabled": env("LLM_ENABLED", enabled_default).lower() not in {"0", "false", "no", "off"},
+            "llm_provider": env("LLM_PROVIDER", str(profile.get("provider", "ollama"))).lower(),
+            "llm_url": env("LLM_URL", str(profile.get("base_url", "http://127.0.0.1:11434"))),
+            "llm_model": env("LLM_MODEL", str(profile.get("model", "qwen2.5:3b"))),
+            "llm_api_key": env("LLM_API_KEY", str(profile.get("api_key", ""))),
+            "llm_timeout": int(env("LLM_TIMEOUT", str(profile.get("timeout", 20)))),
+            "llm_temperature": float(env("LLM_TEMPERATURE", str(profile.get("temperature", 0)))),
+            "llm_max_tokens": int(env("LLM_MAX_TOKENS", str(profile.get("max_tokens", 300)))),
+            "llm_source": llm_source,
         }
         raw_values = os.getenv("QA_PROBLEM_TRUE_VALUES")
         if raw_values:
@@ -160,9 +281,24 @@ class Config:
         kwargs.update({k: v for k, v in overrides.items() if v is not None})
         return cls(**kwargs)
 
+    def masked_key(self) -> str:
+        key = (self.llm_api_key or "").strip()
+        if not key:
+            return "(未设置)"
+        if len(key) <= 8:
+            return "*" * len(key)
+        return key[:4] + "*" * (len(key) - 8) + key[-4:]
+
     def summary(self) -> str:
+        if not self.llm_enabled:
+            llm = "关闭（纯规则模式）"
+        else:
+            llm = f"{self.llm_provider} · {self.llm_model} @ {self.llm_url}"
         return (
-            f"数据库: {self.user}@{self.host}:{self.port}/{self.dbname}\n"
-            f"表:     {self.table}\n"
-            f"项目:   {self.project_column} = '{self.project_code}'"
+            f"数据库:   {self.user}@{self.host}:{self.port}/{self.dbname}\n"
+            f"表:       {self.table}\n"
+            f"项目:     {self.project_column} = '{self.project_code}'\n"
+            f"大模型:   {llm}\n"
+            f"配置来源: {self.llm_source or '内置默认值'}\n"
+            f"密钥:     {self.masked_key()}"
         )

@@ -66,43 +66,120 @@ class LLMResult:
     error: str = ""
 
 
-def _ollama_available(cfg: Config) -> bool:
-    """快速探测 Ollama 服务是否在线（不做模型下载）。"""
+def _headers(cfg: Config) -> dict[str, str]:
+    headers = {"Content-Type": "application/json"}
+    if cfg.llm_api_key:
+        headers["Authorization"] = f"Bearer {cfg.llm_api_key}"
+    return headers
+
+
+def _service_available(cfg: Config) -> bool:
+    """快速探测模型服务是否在线（2 秒超时，不做模型下载）。
+
+    ollama 探 /api/tags，openai 兼容服务探 /v1/models。
+    """
+    if not cfg.llm_enabled or cfg.llm_provider == "none":
+        return False
+    url = cfg.llm_models_url
+    if not url:
+        return False
     try:
-        url = cfg.llm_url.rstrip("/") + "/api/tags"
-        with urllib.request.urlopen(url, timeout=2) as resp:
-            return resp.status == 200
+        req = urllib.request.Request(url, headers=_headers(cfg), method="GET")
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            return 200 <= int(getattr(resp, "status", 200)) < 300
     except (urllib.error.URLError, OSError, ValueError):
         return False
 
 
-def _ask_model(cfg: Config, prompt: str) -> dict[str, Any] | None:
-    """调用 Ollama /api/generate，要求返回 JSON。"""
+def probe(cfg: Config) -> bool:
+    """供命令行诊断：模型服务当前是否可达。"""
+    return _service_available(cfg)
+
+
+def _decode_json(text: str) -> dict[str, Any] | None:
+    """从模型输出里抠出 JSON 对象，容忍 ``` 包裹、前后废话。"""
+    text = (text or "").strip()
+    if not text:
+        return None
+    if text.startswith("```"):
+        parts = text.split("```")
+        if len(parts) >= 2:
+            text = parts[1]
+            if text.lstrip().lower().startswith("json"):
+                text = text.lstrip()[4:]
+        text = text.strip()
+    try:
+        data = json.loads(text)
+        return data if isinstance(data, dict) else None
+    except ValueError:
+        pass
+    start, end = text.find("{"), text.rfind("}")
+    if 0 <= start < end:
+        try:
+            data = json.loads(text[start:end + 1])
+            return data if isinstance(data, dict) else None
+        except ValueError:
+            return None
+    return None
+
+
+def _ask_ollama(cfg: Config, prompt: str) -> dict[str, Any] | None:
+    """Ollama 原生 /api/generate。"""
     payload = {
         "model": cfg.llm_model,
         "prompt": prompt,
         "stream": False,
         "format": "json",
-        "options": {"temperature": 0, "num_predict": 300},
+        "options": {
+            "temperature": cfg.llm_temperature,
+            "num_predict": cfg.llm_max_tokens,
+        },
     }
-    data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         cfg.llm_url.rstrip("/") + "/api/generate",
-        data=data,
-        headers={"Content-Type": "application/json"},
+        data=json.dumps(payload).encode("utf-8"),
+        headers=_headers(cfg),
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=cfg.llm_timeout) as resp:
         body = json.loads(resp.read().decode("utf-8"))
-    text = str(body.get("response", "")).strip()
-    if not text:
+    return _decode_json(str(body.get("response", "")))
+
+
+def _ask_openai(cfg: Config, prompt: str) -> dict[str, Any] | None:
+    """OpenAI 兼容 /v1/chat/completions（vLLM / LM Studio / Xinference / 云端 API）。"""
+    payload = {
+        "model": cfg.llm_model,
+        "messages": [
+            {"role": "system", "content": "你只输出一个 JSON 对象，不要输出解释文字，不要用代码块包裹。"},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": cfg.llm_temperature,
+        "max_tokens": cfg.llm_max_tokens,
+        "stream": False,
+    }
+    req = urllib.request.Request(
+        cfg.llm_endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=_headers(cfg),
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=cfg.llm_timeout) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    choices = body.get("choices") or []
+    if not choices:
         return None
-    # 模型偶尔会带 ```json 包裹，去掉再进行 JSON 解析
-    if text.startswith("```"):
-        text = text.split("```", 2)[1]
-        if text.lstrip().startswith("json"):
-            text = text.lstrip()[4:]
-    return json.loads(text)
+    message = choices[0].get("message") or {}
+    return _decode_json(str(message.get("content", "")))
+
+
+def _ask_model(cfg: Config, prompt: str) -> dict[str, Any] | None:
+    """按 provider 调用模型，返回解析后的 JSON 对象。"""
+    if cfg.llm_provider == "openai":
+        return _ask_openai(cfg, prompt)
+    if cfg.llm_provider == "ollama":
+        return _ask_ollama(cfg, prompt)
+    return None
 
 
 def has_named_bridge(plan: QueryPlan) -> bool:
@@ -255,7 +332,7 @@ def fallback_unknown(
 ) -> LLMResult:
     """规则判定为范围外时，让模型判断是否为项目新问法；明确无关则维持拦截。"""
     result = LLMResult()
-    if not cfg.llm_enabled or not _ollama_available(cfg):
+    if not _service_available(cfg):
         return result
     idx = index or {}
     context = (
@@ -291,8 +368,8 @@ def fallback(
         return result
     if not needs_fallback(rule_plan):
         return result
-    if not _ollama_available(cfg):
-        result.error = "Ollama 未启动"
+    if not _service_available(cfg):
+        result.error = "模型服务不可用"
         return result
 
     idx = index or {}

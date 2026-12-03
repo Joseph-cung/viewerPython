@@ -171,6 +171,13 @@ def main(argv: list[str] | None = None) -> int:
     if command == "config":
         print(cfg.summary())
         print(f"缓存目录: {cfg.cache_dir}")
+        if cfg.llm_enabled:
+            from .llm import probe
+
+            ok = probe(cfg)
+            print(f"连通性:   {'在线' if ok else '离线（自动降级为纯规则模式）'}")
+        else:
+            print("连通性:   —（模型未启用）")
         return 0
 
     if command == "serve":

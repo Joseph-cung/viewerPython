@@ -26,9 +26,24 @@
 - 用户最初选“保持现状”，后改主意要求升级；确认策略为“LLM 兜底”，接口为“本地 Ollama”。
 - 理由：用户关心精确统计数字（1637/14/314/0），数字仍全部由 SQL 计算；模型只把中文翻译成结构化条件（JSON），不接触数据库、不生成 SQL，输出经白名单校验后才转成查询条件。
 - **兜底触发范围刻意收窄**（2026-12-02 实测后定）：仅 ① 规则走了错别字模糊匹配、② 规则判为范围外但可能是项目新问法 两种情况。普通 list / count / group / need_bridge / need_topic 都不兜底——实测模型会把“异常有哪些”误判无关、“问题有哪些”改错口径、“最近10座异常桥梁”丢失条数限制。规则已精确锁定桥名时禁止模型覆盖。
-- 环境：Ollama 0.40.19（winget 装，`--source winget`），模型 `qwen2.5:3b`（1.9GB）；服务 127.0.0.1:11434，开机自启。
-- 配置：`QA_LLM_ENABLED=0` 可一键关闭（纯规则模式）；`QA_LLM_URL` / `QA_LLM_MODEL` / `QA_LLM_TIMEOUT` 可调。实现见 `qa_system/llm.py`。
+- 环境：Ollama 0.40.19（winget 装，`--source winget`），模型 `qwen2.5:3b`（1.9GB）；服务 127.0.0.1:11434，开机自启。本机 GPU 为 GTX 1660 SUPER 6GB，7B q4 是显存天花板。
 - `python main.py train` 只重建桥名/编号/区域/区县前缀索引，不是模型训练，无需反复运行。
+
+## 大模型接入（2026-12-03 起）
+
+- **配置文件在 `config/llm.yaml`**，改 `active` 一行即可切换服务商（`ollama-local` / `vllm-intranet` / `deepseek` / `none`），不必改代码。
+- `provider` 支持 `ollama` 原生协议与 `openai` 兼容协议（vLLM / LM Studio / Xinference / 云端）；`base_url` 带不带 `/v1` 都能自动补全。
+- 优先级：`QA_LLM_*` 环境变量 > `config/llm.local.yaml`（已 gitignore，放真实密钥）> `config/llm.yaml` > 内置默认。密钥支持 `${QA_LLM_API_KEY}` 插值。
+- 诊断命令：`python main.py config` 打印生效 profile、脱敏密钥、服务连通性。
+- 模型不可用（连不上/超时/输出非法）一律静默降级回规则结果，绝不让问答失败。
+
+## 架构路线（2026-12-03 老板确认，实施中）
+
+- 方向：**模型只负责理解，代码负责计算**。数字永远由 SQL 算出，模型碰不到 SQL，也碰不到数值。
+- 语义层用 YAML 描述「业务概念 → SQL 片段」（如 `hidden: CAST(fields->>'hiddenLevel' AS INTEGER) >= 1`），**不是**「问法 → 意图」映射。加口径只改 YAML，不改 Python。
+- 正则解析冻结为**快路径**：命中就直接出结果、不进模型；未命中才进模型慢路径；模型也不确定就反问。不再往正则里加新问法。
+- 换模型（3B→7B）只能提升句式理解，**不能替代语义层**——模型本身不认识 `hiddenLevel` / `insarImage` 的口径区分。
+- 当前 P0 缺口（待语义层解决）：`按隐患等级统计桥梁` 答错，因为 `engine.build_query` 的 group 分支把分组字段写死成 `region_column`。
 
 ## 工作方式
 

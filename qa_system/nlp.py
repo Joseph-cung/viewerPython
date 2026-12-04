@@ -7,6 +7,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
+from . import semantics
 from .config import Config
 from .db import Roles
 
@@ -26,32 +27,66 @@ class QueryPlan:
     anomaly: bool | None = None   # True=有 InSAR 异常, False=无异常, None=不限制
     manager: str | None = None    # 管护联络人 / 负责人（来自 important_target）
     filters: list[Filter] = field(default_factory=list)
-    group_by: str | None = None
+    group_by: str | None = None     # 语义层维度 ID（district / hidden_level ...）
+    group_label: str = ""           # 维度中文名，仅用于回答文案
+    group_by2: str | None = None    # 第二维度，用于交叉统计（各乡镇 × 隐患等级）
+    group_label2: str = ""
     order_by: str | None = None
+    order_dir: str = "desc"         # 分组排序方向：desc=最多，asc=最少
+    having_gte: int | None = None   # 组内数量下限：HAVING COUNT(*) >= N（「至少N个」）
+    having_gt: int | None = None    # 组内数量下限：HAVING COUNT(*) > N（「超过N个」）
+    ratio: bool = False             # 是否额外给出占比
+    empty_hint: str = ""            # 结果必为空时直接告诉用户原因（如地名不存在）
     limit: int = 50
     raw: str = ""
     notes: list[str] = field(default_factory=list)
+    # 解析路径诊断：只记录事实，不参与 SQL 或业务判断。
+    model_attempted: bool = False
+    model_elapsed: float = 0.0
+    model_error: str = ""
+
+    def metric_label(self) -> str:
+        """当前口径的中文短名，用于占比等需要把口径写进句子的场景。"""
+        if self.review is True:
+            return "已核查"
+        if self.review is False:
+            return "未核查"
+        if self.anomaly is True:
+            return "异常"
+        if self.anomaly is False:
+            return "无异常"
+        if self.problem == "problem":
+            return "有问题"
+        if self.problem == "normal":
+            return "无问题"
+        return ""
 
     def describe(self, include_intent: bool = True) -> str:
         bits = []
-        if self.review is True:
-            bits.append("只看已核查桥梁")
-        elif self.review is False:
-            bits.append("只看未核查桥梁")
-        if self.anomaly is True:
-            bits.append("只看异常桥梁")
-        elif self.anomaly is False:
-            bits.append("只看无异常桥梁")
-        elif self.problem == "problem":
-            bits.append("只看有问题的桥梁")
-        elif self.problem == "normal":
-            bits.append("只看无问题的桥梁")
+        # 算占比时口径会单独写进句子（「其中 N 座有问题」），这里不再重复
+        if not self.ratio:
+            if self.review is True:
+                bits.append("只看已核查桥梁")
+            elif self.review is False:
+                bits.append("只看未核查桥梁")
+            if self.anomaly is True:
+                bits.append("只看异常桥梁")
+            elif self.anomaly is False:
+                bits.append("只看无异常桥梁")
+            elif self.problem == "problem":
+                bits.append("只看有问题的桥梁")
+            elif self.problem == "normal":
+                bits.append("只看无问题的桥梁")
         if self.manager:
             bits.append(f"管理人员={self.manager}")
         bits.extend(f.label for f in self.filters)
         if self.group_by:
-            bits.append(f"按 {self.group_by} 分组")
-        if self.order_by == "time_desc" and self.intent != "count":
+            bits.append(f"按 {self.group_label or self.group_by} 分组")
+        if self.having_gt is not None:
+            bits.append(f"组内超过 {self.having_gt} 座")
+        elif self.having_gte is not None:
+            bits.append(f"组内至少 {self.having_gte} 座")
+        if self.order_by == "time_desc" and self.intent not in {"count", "group"}:
             bits.append("按最新排序")
         if include_intent:
             if self.intent == "count":
@@ -74,6 +109,21 @@ CONCEPT_EXPLAIN_REPLY = (
 )
 NEED_BRIDGE_REPLY = "请告诉我是哪座桥，例如“鸭婆桥的经纬度是多少”“马市杰桥的坐标”。"
 NEED_TOPIC_REPLY = "请说明想统计什么，例如“有问题的桥梁有多少个”“异常的桥梁有哪些”。"
+READ_ONLY_REPLY = (
+    "本系统是只读查询系统，不能修改、删除或新增数据。\n"
+    "桥梁情况可以直接问我，例如「有问题的桥梁有多少个」「按乡镇统计异常桥梁」。"
+)
+IDENTITY_REPLY = (
+    "我是 NCQL 桥梁核查问答助手，专门回答本项目桥梁核查数据的智能体。\n"
+    "我能做的事：\n"
+    "· 数量统计：「异常的桥梁有多少个」「一共有多少座有问题的桥梁」。\n"
+    "· 分组统计：「按乡镇统计问题桥梁数量」「各区县的结构类型分布」。\n"
+    "· 单桥详情：「鸭婆桥的经纬度」「鸭婆桥的管理人员是谁」。\n"
+    "· 条件筛选：按隐患等级、处置方案、建成年代、管护人、核查状态等。\n"
+    "· 口径说明：「问题和异常有什么区别」。\n"
+    "· 连续追问：先问「异常的桥梁有多少个」，再问「那醴陵市呢」，我会沿用上一问的口径。\n"
+    "没听懂我会反问，不会乱给数字；与本项目无关的问题我会直接说明。"
+)
 
 DOMAIN_KEYWORDS = (
     "桥", "ncql", "quick_reporting", "核查", "隐患", "病害", "危险", "险情",
@@ -82,7 +132,12 @@ DOMAIN_KEYWORDS = (
 )
 
 _COUNT_RE = re.compile(r"多少|几座|几条|几个|数量|总数|个数|count|共计|合计", re.I)
-_GROUP_RE = re.compile(r"分组|分布|各区县|各乡镇|各地区|各市|各县|每个区县|每个乡镇|按.{0,8}(统计|分组|分布)")
+_GROUP_RE = re.compile(
+    r"分组|分布|各区县|各乡镇|各地区|各市|各县|每个区县|每个乡镇|各年代|年代分布|年代|"
+    r"按.{0,8}(统计|分组|分布)"
+)
+# TopN 排行：「问题最多的5个乡镇」本质是分组统计后取前几条
+_TOPN_RE = re.compile(r"(?:最多|最少|最高|最低)的?\s*(\d+)\s*个")
 # “正常/无异常”按 InSAR 异常口径；“没问题/无隐患”才按隐患等级口径
 _NORMAL_ANOMALY_RE = re.compile(r"无异常|没有异常|没异常|未发现异常|不存在异常|非异常|排除异常|(?<!不)正常|无沉降|无形变")
 _NORMAL_PROBLEM_RE = re.compile(r"没问题|没有问题|无问题|无隐患|没有隐患|(?<!不)合格|已修复|无病害|消除了")
@@ -102,12 +157,21 @@ _BRIDGE_REQUIRED_ATTR_RE = re.compile(
 )
 _DETAIL_PROBLEM_RE = re.compile(r"有什么问题|有何问题|有什么隐患|有什么病害")
 _RECENT_RE = re.compile(r"最近|最新|近期|新录入|新增")
-_LIMIT_RE = re.compile(r"(?:前|最近|最新|top)\s*(\d+)\s*(?:条|座|个|个)?", re.I)
+_LIMIT_RE = re.compile(
+    r"(?:前|最近|最新|top|最多|最少|最高|最低)的?\s*(\d+)\s*(?:条|座|个|名)?", re.I
+)
+# 占比：「问题桥占比多少」「问题桥占总数多少」
+_RATIO_RE = re.compile(r"占比|比例|百分比|百分之几|占多少|占总数|占全部")
+# 升序排行：「桥梁最少的3个区县」——默认是按数量从多到少，这个要反过来
+_LEAST_RE = re.compile(r"最少|最低|最短|最小|最差|倒数")
 
 # 不带“桥”字但明显在问本项目统计口径时，也要放行范围守卫：
 # 「正常数量有多少个」「异常有哪些」「有多少个问题」等。
 _STATUS_WORDS = r"(?:正常|无异常|异常|不正常|问题|隐患|病害|核查|未核查|已核查|形变|沉降|insar)"
+_STATUS_RE = re.compile(_STATUS_WORDS, re.I)
 _METRIC_WORDS = r"(?:多少|几座|几条|几个|数量|总数|个数|统计|分布|有哪些|清单|记录|情况)"
+# 带统计/排行意图，配合语义层维度词，即可判定为项目相关问题
+_METRIC_RE = re.compile(_METRIC_WORDS + r"|最多|最少|最高|最低|占比|比例|排名|排行", re.I)
 _DOMAIN_STATUS_METRIC_RE = re.compile(_STATUS_WORDS + r".{0,8}" + _METRIC_WORDS, re.I)
 _DOMAIN_METRIC_STATUS_RE = re.compile(_METRIC_WORDS + r".{0,8}" + _STATUS_WORDS, re.I)
 
@@ -119,17 +183,64 @@ _GENERIC_BRIDGE_QUERY_RE = re.compile(
 _CONCEPT_EXPLAIN_RE = re.compile(r"((?:问题|隐患).{0,10}(?:异常)|(?:异常).{0,10}(?:问题|隐患)).{0,10}(?:区别|不同|区分|什么意思)")
 _HIDDEN_LEVEL_RE = re.compile(r"隐患等级\s*(?:为|是|等于|=)?\s*(\d+)")
 _REMEDY_PLAN_RE = re.compile(r"处置方案\s*(?:是|为|等于)?\s*([^的，,。]{2,12})")
-_REMEDY_VALUE_RE = re.compile(r"(拆除重建|加固|维修|封闭|限载|重建)的桥")
+_REMEDY_VALUE_RE = re.compile(r"(拆除重建|加固|维修|封闭|限载|重建)(?:的)?(?:桥|桥梁|数量|有多少|几座)")
 _BUILD_YEAR_RE = re.compile(r"(?:建成年代|建成年份|建于)\s*(\d{4})|(\d{4})年建成")
 _CREATED_YEAR_RE = re.compile(r"(20\d{2})年(?!建成|建成年|建设)")
 _VAGUE_ACTION_RE = re.compile(r"统计|查询|查一下|查查|看一下|找一下")
+
+# 像地名但索引里没有，说明用户问了个不存在的地方。
+# 不处理的话会退化成「查全库」，返回 1951 这类错误数字。
+_PLACE_LIKE_RE = re.compile(r"([\u4e00-\u9fff]{2,6}(?:省|市|县|区|镇|乡|街道))")
+_PLACE_STOP = {
+    "市区", "郊区", "城区", "辖区", "社区", "小区", "园区", "景区",
+    "全市", "全县", "全区", "本市", "本县", "本区", "该市", "该县", "该区",
+    "区县", "乡镇", "城镇", "县城", "县区", "各村", "各乡镇", "各区县", "各村镇",
+}
+# 以这些字开头的候选一律不是地名：「按乡镇」「各区县」「哪个片区」「这个市」
+_PLACE_BAD_PREFIX = set("按各个每这那哪与和及在到从对把的该本全所有几多少座种条批次组类")
+
+# 身份/能力自述：这类问题必须秒答、不走模型，是「智能体」的底线。
+# 不能放进 _is_related 的领域词里——问句里没有领域词，得在范围守卫之前拦截。
+_IDENTITY_RE = re.compile(
+    r"你是谁|你是干什么的|你叫什么|你是什么|自我介绍|"
+    r"你能做什么|你能干什么|你能帮我什么|你会什么|你会做什么|你会干什么|"
+    r"你能查什么|你会查什么|你能回答什么|你有什么功能|你的功能|功能介绍|"
+    r"使用说明|怎么使用你|怎么用你|"
+    r"你好|您好|\b(?:hi|hello)\b"
+)
+
+# 写操作意图：本系统只读，必须明确拒绝，不能含糊成「没太理解」。
+# 两种语序：「删除所有问题桥梁」（动词在前）、「把这些桥梁记录清空」（宾语在前）
+_WRITE_INTENT_RE = re.compile(
+    r"(?:删除|删掉|清除|清空|去掉|修改|编辑|更新|新增|添加|插入|导入|录入|上报)"
+    r"[\u4e00-\u9fff]{0,10}(?:桥梁|桥|数据|记录|台账)"
+    r"|(?:桥梁|桥|数据|记录|台账)[\u4e00-\u9fff]{0,4}"
+    r"(?:删除|删掉|清除|清空|去掉|修改|编辑|更新|新增|添加|导入|录入)"
+)
+
+
+def _unknown_place(q: str, idx: dict[str, Any]) -> str | None:
+    """问句里出现了像地名、但索引里没有的词时返回它。
+
+    「按乡镇统计异常桥梁」里的「按乡镇」不是地名，「火星县」才是。
+    """
+    known = set(idx.get("cities") or []) | set(idx.get("regions") or [])
+    for match in _PLACE_LIKE_RE.finditer(q):
+        candidate = match.group(1)
+        if candidate in _PLACE_STOP or candidate in known:
+            continue
+        if candidate[0] in _PLACE_BAD_PREFIX:
+            continue
+        return candidate
+    return None
 
 # 管理人员/负责人问句：如“凌新辉管理了哪些桥梁”“由肖秋明负责的桥有哪些”。
 # 这些是业务实体（人名），不能当成桥名模糊匹配，也不能让自由文本进 SQL。
 _MANAGE_VERB = r"(?:管理|负责|管护|管养|维护|监管|值守)"
 _MANAGER_OF_BRIDGE_RE = re.compile(
     rf"(?:由|是)?(?P<name>[\u4e00-\u9fff]{{2,8}}){_MANAGE_VERB}(?:了|过)?"
-    r"(?:哪些|那些|什么|啥|所有|的|多少座|多少个|几座|几条|几个)?(?:桥梁|桥|农桥)"
+    r"(?:哪些|那些|什么|啥|所有|的)?"
+    r"(?:桥梁|桥|农桥|多少座|多少个|几座|几条|几个|数量)"
 )
 _MANAGER_BRIDGE_IS_RE = re.compile(
     r"(?:哪些|那些|什么|所有)?(?:桥梁|桥|农桥)(?:是|由)?"
@@ -196,7 +307,11 @@ def _clean_person_name(raw: str) -> str | None:
         return None
     if not re.fullmatch(r"[\u4e00-\u9fff]{2,8}", name):
         return None
-    if name in {"桥梁", "桥名", "管理", "负责", "人员", "我们", "他们", "你们", "哪个", "哪些", "那些"}:
+    if name in {"桥梁", "桥名", "管理", "负责", "人员", "我们", "他们", "你们", "哪个", "哪些", "那些",
+                "我的", "你的", "他的", "她的", "它的", "自己", "什么", "多少", "号码"}:
+        return None
+    # 泛问（如「桥梁管理人员的电话」）会把“管理人员”当成名字，含这些词的一律不是人名
+    if any(bad in name for bad in ("管理", "人员", "负责", "联络", "联系", "电话", "手机", "号码", "单位", "公司", "所有")):
         return None
     return name
 
@@ -211,14 +326,195 @@ def _extract_manager_name(q: str) -> str | None:
     return None
 
 
+# 联系方式问法：「肖中明的手机号是多少」「凌新辉的联系电话」——
+# 管护联络人/联络电话是库里的业务数据（important_target 字段），
+# 必须查库回答，绝不能落到自由问答让模型当隐私拒答。
+_CONTACT_RE = re.compile(
+    r"(?:请问|查询|查查|帮我查|帮我问)?"
+    r"(?P<name>[\u4e00-\u9fff]{2,8}?)(?:的)?"
+    r"(?:手机号码|手机号|联系电话|联络电话|联系方式|电话号码|号码|电话|手机)"
+)
+
+
+def _extract_contact_person(q: str, index: dict[str, Any] | None) -> str | None:
+    """提取联系方式问句里的人名；优先按索引里的真实管护联络人校验，
+    索引里没有也返回原名（查库得到 0 条时明确告知查无此人，不糊弄）。"""
+    match = _CONTACT_RE.search(q)
+    if not match:
+        return None
+    name = _clean_person_name(match.group("name"))
+    if not name:
+        return None
+    managers = (index or {}).get("managers") or []
+    if name in managers:
+        return name
+    # 容忍一个字的错别字（如 肖秋明 -> 肖中明 这类笔误反查）：唯一近似命中才采用
+    candidates = [m for m in managers if isinstance(m, str) and m and _levenshtein(name, m) == 1]
+    if len(candidates) == 1:
+        return candidates[0]
+    return name
+
+
+# ---------------------------------------------------------------------------
+# 多轮上下文记忆：上一问锁定的口径（异常/问题/核查）和实体（桥/区县/管护人）
+# 在下一句指代问法（「那醴陵市呢」「它呢」「那管理人员呢」）里要能承接。
+# 只做规则级承接，不把对话历史丢给模型，数字仍然全部由 SQL 计算。
+# ---------------------------------------------------------------------------
+
+# 像指代/省略的问句：代词、「呢」结尾的短句、翻页/继续、追问名单
+_FOLLOWUP_RE = re.compile(
+    r"(?:它|它们|他|她|这座|该桥|此桥|这条|上面|刚才|之前|同一个|这些|那些)"
+    r"|(?:还有吗|还有哪些|还有没有|继续|下一页|再列)"
+    r"|^那.{1,12}呢[?？]?$"
+    r"|^.{1,12}呢[?？]?$"
+    r"|^分别[\u4e00-\u9fff]{0,10}$"
+    r"|^(?:叫什么|叫啥|什么名字|名字是什么|都有哪些|有哪些|名单|列表|明细)$"
+)
+# 追问名单/名字：要求把上一问统计出来的结果列成清单（数量 → 名字）
+_NAMES_TAIL_RE = re.compile(r"分别|叫什么|叫啥|什么名字|名字|有哪些|名单|列表|明细|列举|列出来|列一下")
+# 长得像省略、其实和本项目无关的常见句式，绝不承接
+_FOLLOWUP_BLACKLIST_RE = re.compile(r"天气|几点|几号|日期|新闻|股票|工资|你是谁|你是")
+# 判断「本句除实体外没有新增语义」时要剥掉的词
+_FOLLOWUP_STRIP_RE = re.compile(
+    r"那|这|再|还有吗|还有哪些|还有没有|继续|下一页|它|它们|他|她|这座桥|该桥|此桥|"
+    r"上面|刚才|之前|同一个|呢[?？]?|[?？]"
+)
+# 残句里出现这些词说明本句自己带统计意图，不能沿用上一问的口径
+# （「那醴陵市有多少座桥」问的是总数，不是异常数）
+_METRIC_INHERIT_BLOCK_RE = re.compile(
+    r"多少|几座|几条|几个|数量|总数|统计|分布|占比|比例|有哪些|清单|排名|排行|情况"
+)
+# 残句里出现口径词说明本句自己带口径，同样不沿用
+_METRIC_INHERIT_GUARDS = (_PROBLEM_RE, _ANOMALY_RE, _REVIEW_DONE_RE, _REVIEW_NOT_RE)
+
+# 能作为上下文承接的实体筛选标签
+_ENTITY_FILTER_LABELS = ("桥梁名称", "桥梁编号", "区域=", "地区=", "城市=", "乡镇含")
+
+
+def _is_followup(q: str) -> bool:
+    """判断本句是否在承接上一问（省略主语/指代/换实体）。"""
+    if not q or _FOLLOWUP_BLACKLIST_RE.search(q):
+        return False
+    return bool(_FOLLOWUP_RE.search(q))
+
+
+def snapshot(plan: QueryPlan) -> dict[str, Any] | None:
+    """从计划里提取可供下一问承接的要素；非查询类意图（身份/口径说明等）不记忆。"""
+    if plan.intent not in {"list", "count", "group", "detail"}:
+        return None
+    return {
+        "intent": plan.intent,
+        "problem": plan.problem,
+        "review": plan.review,
+        "anomaly": plan.anomaly,
+        "manager": plan.manager,
+        "group_by": plan.group_by,
+        "group_label": plan.group_label,
+        # 已知必空的地名占位（1 = 0）不该被继承
+        "filters": [f for f in plan.filters if "1 = 0" not in f.sql],
+    }
+
+
+def _apply_context(plan: QueryPlan, ctx: dict[str, Any], q: str) -> QueryPlan | None:
+    """把上一问的口径/实体并入本句指代问法。
+
+    规则：
+    - 本句自己带了统计意图或口径词（「那醴陵市有多少座桥」「那正常桥呢」）→ 不沿用口径；
+    - 本句锁到了新实体（换了桥/区县/人）→ 实体用新的，口径可沿用；
+    - 纯省略（「它呢」「还有吗」）→ 实体、口径一起沿用，意图也跟着上一问。
+    什么都没承接上时返回 None，调用方走正常解析流程。
+    """
+    has_ctx_metric = (
+        ctx.get("problem") is not None
+        or ctx.get("anomaly") is not None
+        or ctx.get("review") is not None
+        or bool(ctx.get("manager"))
+    )
+    has_ctx_entity = bool(ctx.get("filters"))
+    if not has_ctx_metric and not has_ctx_entity:
+        return None
+
+    has_new_entity = bool(plan.manager) or any(
+        any(k in f.label for k in _ENTITY_FILTER_LABELS) for f in plan.filters
+    )
+
+    residual = _FOLLOWUP_STRIP_RE.sub("", q)
+    # 去掉本句里出现的实体词（筛选参数），剩下的才是「新增语义」
+    for f in plan.filters:
+        for p in f.params:
+            text = str(p).strip("%")
+            if len(text) >= 2:
+                residual = residual.replace(text, "")
+    if ctx.get("manager"):
+        residual = residual.replace(ctx["manager"], "")
+    pure_echo = not residual.strip()
+    # 追问名单（「分别叫什么」「都有哪些」）：上一问是统计数量，本句要的是名字清单
+    wants_names = bool(_NAMES_TAIL_RE.search(residual or q))
+
+    changed = False
+    if (
+        has_ctx_metric
+        and plan.problem is None
+        and plan.anomaly is None
+        and plan.review is None
+        and not _METRIC_INHERIT_BLOCK_RE.search(residual)
+        and not any(rx.search(residual) for rx in _METRIC_INHERIT_GUARDS)
+    ):
+        plan.problem = ctx.get("problem")
+        plan.anomaly = ctx.get("anomaly")
+        plan.review = ctx.get("review")
+        changed = True
+
+    if not has_new_entity and has_ctx_entity:
+        existing = {f.label for f in plan.filters}
+        plan.filters.extend(f for f in ctx["filters"] if f.label not in existing)
+        # 「那管理人员呢」这类问法原本因缺桥名被反问，承接后就能直接查
+        if plan.intent in {"need_bridge", "need_topic"}:
+            plan.intent = "detail" if ctx.get("intent") == "detail" else "list"
+        changed = True
+
+    # 纯省略句（「它呢」「还有呢」）：意图也沿用上一问；
+    # 但追问名单时要把统计意图转成列表（数量 → 名字清单）
+    target_intent = (
+        "list"
+        if wants_names
+        else (ctx["intent"] if ctx.get("intent") in {"count", "detail"} else "list")
+    )
+    if pure_echo and plan.intent == "list":
+        plan.intent = target_intent
+        changed = True
+
+    # 承接上了内容、但本句原本被判为「范围外/没听懂/缺桥名反问」
+    # （如「它呢」「那管理人员呢」「那醴陵市呢」「分别叫什么」——这些问法
+    # 自身没有任何领域词，规则判为范围外）：
+    # 既然已经拿到上一问的口径/实体，就按承接后的意图查询，不能再拒答
+    if changed and plan.intent in {"out_of_scope", "need_topic", "need_bridge"}:
+        plan.intent = target_intent
+
+    if not changed:
+        return None
+    plan.notes.append("已结合上一问的口径与实体")
+    return plan
+
+
 def _is_related(q: str, index: dict[str, Any] | None) -> bool:
     """判断是否属于本项目范围：出现领域关键词，或命中训练索引中的桥名/编号/区域。"""
+    # 问口径概念（「问题和异常有什么区别」）本身就是本项目的问题
+    if _CONCEPT_EXPLAIN_RE.search(q):
+        return True
     if any(keyword in q for keyword in DOMAIN_KEYWORDS):
         return True
     if _DOMAIN_STATUS_METRIC_RE.search(q) or _DOMAIN_METRIC_STATUS_RE.search(q):
         return True
     if _extract_manager_name(q):
         return True
+    # 语义层维度词（乡镇 / 隐患等级 / 结构类型…）+ 统计意图：
+    # 只要有一个维度是桥梁专属的（结构类型/隐患程度/整治进度…）就算本项目；
+    # 只有地理维度时，还要求「桥」或口径词，避免「今天乡镇有多少人」被误放行
+    dims = semantics.detect_all(q)
+    if dims and _METRIC_RE.search(q):
+        if _STATUS_RE.search(q) or "桥" in q or any(not d.generic for d in dims):
+            return True
     idx = index or {}
     for key in ("names", "codes", "regions", "cities"):
         if _longest_match(q, idx.get(key, [])):
@@ -226,18 +522,53 @@ def _is_related(q: str, index: dict[str, Any] | None) -> bool:
     return False
 
 
-def _parse_rules(question: str, cfg: Config, roles: Roles, index: dict[str, Any] | None) -> QueryPlan:
+def _record_llm(plan: QueryPlan, result: Any) -> None:
+    """把真实模型调用信息挂到最终计划上，供命令行和网页显示。"""
+    plan.model_attempted = plan.model_attempted or bool(result.attempted)
+    plan.model_elapsed += float(result.elapsed or 0.0)
+    if result.error:
+        plan.model_error = result.error
+
+
+def _parse_rules(
+    question: str,
+    cfg: Config,
+    roles: Roles,
+    index: dict[str, Any] | None,
+    allow_unknown_model: bool = True,
+) -> QueryPlan:
     q = _normalize(question)
     plan = QueryPlan(raw=question)
+
+    # 身份/能力自述：不走范围守卫、不进模型，直接秒答
+    if _IDENTITY_RE.search(q):
+        plan.intent = "identity"
+        return plan
+
+    # 写操作：只读系统直接明确拒绝，不进模型也不查询
+    if _WRITE_INTENT_RE.search(q):
+        plan.intent = "read_only"
+        return plan
+
+    # 联系方式问法：管护联络人/电话是库里的业务数据，直接查库；
+    # 放在范围守卫之前，因为问句里没有“桥”字，守卫会把它们误判成范围外
+    contact_name = _extract_contact_person(q, index)
+    if contact_name:
+        plan.intent = "manager_contact"
+        plan.manager = contact_name
+        return plan
 
     if not q or not _is_related(q, index):
         plan.intent = "need_topic" if q and _VAGUE_ACTION_RE.search(q) else "out_of_scope"
         # 规则不认识时，让本地模型判断是否为项目新问法（避免误拒）
         from .llm import fallback_unknown
 
-        fb = fallback_unknown(question, cfg, roles, index)
-        if fb.used and fb.plan is not None:
-            return fb.plan
+        if allow_unknown_model:
+            fb = fallback_unknown(question, cfg, roles, index)
+            if fb.used and fb.plan is not None:
+                _record_llm(fb.plan, fb)
+                return fb.plan
+            _record_llm(plan, fb)
         return plan
 
     # 概念解释类问题（问题/隐患 vs 异常）直接给口径说明，不查数据
@@ -254,6 +585,19 @@ def _parse_rules(question: str, cfg: Config, roles: Roles, index: dict[str, Any]
         plan.intent = "detail"
     else:
         plan.intent = "list"
+
+    # 1.5) TopN 排行：「问题最多的5个乡镇」命中了维度，按分组统计处理
+    if plan.intent == "list" and _TOPN_RE.search(q):
+        top_dim = semantics.detect(q) if semantics.available(roles) else None
+        if top_dim is not None:
+            plan.intent = "group"
+
+    # 1.6) 是否要额外给出占比
+    if _RATIO_RE.search(q):
+        plan.ratio = True
+        # 「异常桥占比」没有数量词，但语义上是在问比例，按统计处理
+        if plan.intent == "list":
+            plan.intent = "count"
 
     # 2) 核查状态 / 问题标记 / 异常标记
     if _REVIEW_NOT_RE.search(q):
@@ -298,6 +642,14 @@ def _parse_rules(question: str, cfg: Config, roles: Roles, index: dict[str, Any]
     region = _longest_match(q, idx.get("regions", []))
     city = _longest_match(q, idx.get("cities", []))
 
+    # 地名看着像「XX县 / XX镇」，但索引里查不到：直接说明，别退化成查全库。
+    # 只在没有任何其他实体时才判断，避免「火星县有问题的鸭婆桥」被误拦。
+    if not region and not city and not name and not code and not plan.manager:
+        unknown = _unknown_place(q, idx)
+        if unknown:
+            plan.empty_hint = f"没有找到「{unknown}」这个区县或乡镇，请确认地名是否正确。"
+            plan.filters.append(Filter("1 = 0", (), f"地名“{unknown}”不存在"))
+
     if code and roles.code_expr != "NULL":
         plan.filters.append(Filter(f"{roles.code_expr} = %s", (code,), f"桥梁编号={code}"))
     elif name and roles.name_expr != "NULL":
@@ -309,27 +661,38 @@ def _parse_rules(question: str, cfg: Config, roles: Roles, index: dict[str, Any]
     elif city and roles.city_column:
         plan.filters.append(Filter(f"{roles.city_column} = %s", (city,), f"城市={city}"))
     elif city and roles.region_column:
-        # 部分记录地址被错填到别的区县，编号前缀才是可靠归属：
-        # 地址前缀或编号前缀命中其一即可（如石峰区 = 地址“石峰区%”或编号“NCQL-QR-SF%”）
-        prefix = next(
-            (p for p, d in idx.get("city_prefixes", {}).items() if d == city),
-            None,
-        )
-        if prefix and roles.code_column:
-            code_col = roles.code_column
-            plan.filters.append(
-                Filter(
-                    f"({roles.region_column} LIKE %s OR {code_col} LIKE %s)",
-                    (f"{city}%", f"%-{prefix}%"),
-                    f"地区={city}（含编号前缀{prefix}）",
-                )
-            )
+        # 优先用语义层的区县维度：它按编号段归属，能纠正地址被错填的记录
+        # （石峰区按地址 13 座，按编号 16 座，后者才是对的）
+        dim = semantics.dimension("district") if semantics.available(roles) else None
+        if dim is not None:
+            plan.filters.append(Filter(f"({dim.sql}) = %s", (city,), f"地区={city}"))
         else:
-            plan.filters.append(Filter(f"{roles.region_column} LIKE %s", (f"{city}%",), f"地区={city}"))
+            # 退路：地址前缀或编号前缀命中其一即可
+            prefix = next(
+                (p for p, d in idx.get("city_prefixes", {}).items() if d == city),
+                None,
+            )
+            if prefix and roles.code_column:
+                code_col = roles.code_column
+                plan.filters.append(
+                    Filter(
+                        f"({roles.region_column} LIKE %s OR {code_col} LIKE %s)",
+                        (f"{city}%", f"%-{prefix}%"),
+                        f"地区={city}（含编号前缀{prefix}）",
+                    )
+                )
+            else:
+                plan.filters.append(Filter(f"{roles.region_column} LIKE %s", (f"{city}%",), f"地区={city}"))
 
     # 只问属性却没说是哪座桥时，先反问，不要给一堆无关记录。
     # 已锁定管理人员时（如“凌新辉是哪些桥的管理人”）不算缺少桥梁。
     if _BRIDGE_REQUIRED_ATTR_RE.search(q) and not (name or code) and not manager_name:
+        plan.intent = "need_bridge"
+        return plan
+
+    # 「桥梁整体情况怎么样」这类没有指定桥梁的详情问法，先反问，
+    # 不要退化成「返回前 50 座详情」
+    if plan.intent == "detail" and not (name or code) and not manager_name:
         plan.intent = "need_bridge"
         return plan
 
@@ -357,7 +720,9 @@ def _parse_rules(question: str, cfg: Config, roles: Roles, index: dict[str, Any]
     if not remedy:
         m = _REMEDY_VALUE_RE.search(q)
         remedy = m.group(1) if m else None
-    if remedy and json_ok and not re.search(r"什么|哪些|怎么|如何|情况|有没有|没有", remedy):
+    if remedy and json_ok and not re.search(
+        r"什么|哪些|怎么|如何|情况|有没有|没有|统计|分组|分布|数量|多少|占比|排行|排名", remedy
+    ):
         plan.filters.append(Filter(f"({json_col} ->> 'remedyPlan') LIKE %s", (f"%{remedy}%",), f"处置方案含“{remedy}”"))
 
     m = _BUILD_YEAR_RE.search(q)
@@ -382,12 +747,41 @@ def _parse_rules(question: str, cfg: Config, roles: Roles, index: dict[str, Any]
     elif plan.intent == "group":
         plan.limit = 500
 
-    # 5) 分组字段
+    # 分组排序方向：「最少的3个区县」要从少到多
+    if _LEAST_RE.search(q):
+        plan.order_dir = "asc"
+
+    # 5) 分组维度：优先查语义层（config/semantics.yaml），回退到区域列
     if plan.intent == "group":
-        plan.group_by = roles.region_column or roles.city_column
+        dims = semantics.detect_all(q) if semantics.available(roles) else []
+        dim = dims[0] if dims else None
+        if dim is not None:
+            plan.group_by = dim.id
+            plan.group_label = dim.label
+            # 问句里出现两个维度时做交叉统计：各乡镇的隐患等级分布
+            if len(dims) >= 2:
+                plan.group_by2 = dims[1].id
+                plan.group_label2 = dims[1].label
+        else:
+            plan.group_by = roles.region_column or roles.city_column
+            plan.group_label = "区域"
         if not plan.group_by:
-            plan.notes.append("未识别到区域字段，改为普通数量统计")
+            plan.notes.append("未识别到分组维度，改为普通数量统计")
             plan.intent = "count"
+        else:
+            # 维度名本身可能含口径字（「隐患程度」里的「隐患」、「异常状态」里的「异常」），
+            # 直接按正则判断会把「按隐患程度统计」误当成「只看有问题的」。
+            # 做法：先剔掉维度别名，再看剩下的文字里还有没有口径词。
+            stripped = q
+            for d in dims:
+                for alias in d.aliases:
+                    stripped = stripped.replace(alias, "")
+            if not _PROBLEM_RE.search(stripped):
+                plan.problem = None
+            if not _ANOMALY_RE.search(stripped):
+                plan.anomaly = None
+            if not (_REVIEW_DONE_RE.search(stripped) or _REVIEW_NOT_RE.search(stripped)):
+                plan.review = None
 
     if plan.review is not None and not roles.review_column:
         plan.notes.append("未识别到核查状态字段，已忽略“核查”条件；请用 QA_REVIEW_COLUMN 指定")
@@ -404,8 +798,26 @@ def _parse_rules(question: str, cfg: Config, roles: Roles, index: dict[str, Any]
     return plan
 
 
-def parse(question: str, cfg: Config, roles: Roles, index: dict[str, Any] | None) -> QueryPlan:
-    """规则优先；规则不确定时由本地大模型兜底（数字仍由 SQL 计算）。"""
+def parse(
+    question: str,
+    cfg: Config,
+    roles: Roles,
+    index: dict[str, Any] | None,
+    context: dict[str, Any] | None = None,
+) -> QueryPlan:
+    """规则优先；规则不确定时由本地大模型兜底（数字仍由 SQL 计算）。
+
+    context 是上一问的快照（snapshot 产物），用于承接「那醴陵市呢」「它呢」
+    这类指代/省略问法；None 表示没有上文（每句独立解析）。
+    """
+    q_norm = _normalize(question)
+    if context is not None and _is_followup(q_norm):
+        # 先不触发「范围外问模型」，看看能不能承接上一问
+        plan = _parse_rules(question, cfg, roles, index, allow_unknown_model=False)
+        merged = _apply_context(plan, context, q_norm)
+        if merged is not None:
+            return merged
+        # 上一问没有可承接的要素，按正常流程重新解析
     plan = _parse_rules(question, cfg, roles, index)
     from .llm import fallback, has_manager_filter, has_named_bridge
 
@@ -414,10 +826,49 @@ def parse(question: str, cfg: Config, roles: Roles, index: dict[str, Any] | None
     rule_has_bridge = has_named_bridge(plan)
     rule_has_manager = has_manager_filter(plan)
     fb = fallback(question, plan, cfg, roles, index)
+    _record_llm(plan, fb)
     if fb.used and fb.plan is not None:
+        _record_llm(fb.plan, fb)
+        # 模型说「无关」但规则认为相关时，保留规则结果：
+        # 27B 也会把「异常有哪些」误判成闲聊，这种覆盖不能接受。
+        # 例外：规则只是裸列表（问句仅仅带了「桥」字，如「写句宣传语」），
+        # 此时尊重模型的无关判定，转范围外 → 由大模型自由问答
+        if fb.plan.intent == "out_of_scope" and plan.intent != "out_of_scope":
+            if (
+                plan.intent == "list"
+                and not plan.filters
+                and plan.problem is None
+                and plan.anomaly is None
+                and plan.review is None
+                and not plan.manager
+                and not plan.group_by
+                and not _GENERIC_BRIDGE_QUERY_RE.fullmatch(q_norm)
+            ):
+                plan.intent = "out_of_scope"
+                plan.notes.append("模型判定与桥梁查询无关")
+            return plan
         if rule_has_bridge and not has_named_bridge(fb.plan):
             return plan
         if rule_has_manager and not has_manager_filter(fb.plan):
             return plan
         return fb.plan
+
+    # 规则没听懂、模型也没给出可用计划（error 说明确实调过模型）：
+    # 按最初的设计反问，不要拿一堆无关数据糊弄用户
+    if (
+        not fb.used
+        and fb.error
+        and fb.error != "模型服务不可用"
+        and plan.intent == "list"
+        and not plan.filters
+        and plan.problem is None
+        and plan.anomaly is None
+        and plan.review is None
+        and not plan.manager
+        and not plan.group_by
+        and not _GENERIC_BRIDGE_QUERY_RE.search(question)
+    ):
+        plan.intent = "need_topic"
+        plan.notes.append("规则与模型均未能识别")
+
     return plan

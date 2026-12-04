@@ -10,18 +10,16 @@
 from __future__ import annotations
 
 import json
+import re
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
 
 from .config import Config
-from .db import Roles
+from .db import IMPORTANT_CODE_KEY, Roles
 from .nlp import OUT_OF_SCOPE_REPLY, Filter, QueryPlan
-
-DEFAULT_MODEL = "qwen2.5:3b"
-DEFAULT_URL = "http://127.0.0.1:11434"
-TIMEOUT = 20
 
 SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只输出 JSON，不要输出解释文字。
 用户用中文提问，你把它翻译成下面的结构化字段。不确定或不属于本项目的字段一律留空或 null。
@@ -35,13 +33,17 @@ SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只�
   "review": true | false | null,
   "district": "区县名" | null,
   "township": "乡镇名" | null,
+  "village": "村名" | null,
   "bridge_name": "桥名" | null,
   "hidden_level": "数字" | null,
   "remedy_plan": "处置方案关键字" | null,
   "build_year": "四位年份" | null,
   "created_year": "四位年份" | null,
   "limit": 数字 | null,
-  "recent": true | false
+  "recent": true | false,
+  "group_dim": "township"|"district"|"hidden_level"|"remedy_plan"|"structure_type"|"material"|"build_decade"|"hidden_degree"|"review_state"|"anomaly_state"|"problem_state" | null,
+  "count_at_least": 数字 | null,
+  "count_more_than": 数字 | null
 }
 
 口径（务必严格区分，不要混用）：
@@ -51,10 +53,16 @@ SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只�
 - 没有问题/无问题/无隐患/合格/已修复 = 隐患等级<1，problem="normal"。
 - 已核查/已审核 = review=true；未核查/待核查/没有核查 = review=false。
 - 问数量/多少个/几座 = intent="count"；按乡镇/区县统计/分布 = intent="group"；某座桥的详情/坐标/建成年份 = intent="detail"。
+- 按 XX 统计/XX 分布/各 XX 有多少 = intent="group"，group_dim 填对应维度：乡镇=township、区县/地区=district、隐患等级=hidden_level、处置方案=remedy_plan、结构类型=structure_type、结构材料=material、建成年代=build_decade、隐患程度=hidden_degree、核查状态=review_state、异常状态=anomaly_state、问题状态=problem_state。
+- 「拥有超过N个桥梁的乡镇/区县」「桥梁数量多于N的XX」= intent="group" + group_dim + count_more_than=N；「至少N个/不少于N个」= count_at_least=N。这类问法不需要其他筛选条件。
 
 规则：
-- 只有明确在问本项目的桥梁核查数据时 related 才为 true；天气、算术、闲聊等 related=false，intent="out_of_scope"。
+- **默认假设用户在问本项目数据**。数据库字段包括：桥名、桥梁编号、村、乡镇、县市区、地理位置、管护联络人、联系电话、经纬度、建设年份、隐患等级、处置方案、结构类型/材料等。用户提到具体桥名/人名/村名/乡镇/区县时，一律 related=true，把实体填进对应字段（村→village、镇/乡→township、县/市/区→district）。
+- 例：「北斗村在哪个镇」= intent="group"，group_dim="township"，village="北斗村"（查该村的桥梁分布在哪些乡镇，直接回答归属）；「XX村属于哪个县」= intent="group"，group_dim="district"，village="XX村"。**用户问什么字段，就按什么字段分组/查询，答案必须是问的那个字段，不要答成桥梁清单。**
+- 「肖中明管哪些桥」= 桥梁相关人员问题，related=true。
+- 只有明确与桥梁核查数据无关的（天气、算术、写诗作文、纯闲聊、其他领域专业问题）才 related=false，intent="out_of_scope"。
 - 区县名必须来自给定列表；桥名必须来自给定列表。
+- remedy_plan 只能从「可选处置方案」里原样挑一个，挑不到就填 null，绝不要自己造词。
 - 不要把"经纬度是多少"里的"多少"当成数量统计，问某座桥的属性时 intent="detail"。
 """
 
@@ -64,6 +72,33 @@ class LLMResult:
     plan: QueryPlan | None = None
     used: bool = False
     error: str = ""
+    attempted: bool = False       # 确实请求过模型，而不只是做了规则判断
+    elapsed: float = 0.0          # 实际模型请求耗时，不含 SQL
+
+
+@dataclass
+class ChatResult:
+    """普通问答（与桥梁查询无关）的自由文本回答。"""
+    answer: str = ""
+    used: bool = False
+    attempted: bool = False
+    elapsed: float = 0.0
+    error: str = ""
+
+
+CHAT_SYSTEM_PROMPT = (
+    "你是「NCQL 桥梁核查问答助手」，部署在桥梁核查数据查询系统里。\n"
+    "桥梁数据统计由专门的查询通道处理；除此之外的普通问题"
+    "（闲聊、常识、解释、计算、写作建议等）由你直接回答，用简体中文，简洁明了。\n"
+    "要求：\n"
+    "- 绝不编造桥梁核查数据。用户问桥梁数量/异常/隐患/某座桥信息等统计时，"
+    "告诉对方直接提问（例如「异常的桥梁有多少个」「鸭婆桥的坐标」），系统会查数据库给出准确数字。\n"
+    "- 本系统数据库中存有每座桥梁的管护联络人、联系电话、所在乡镇等业务数据，"
+    "用户询问桥梁联系人/电话时，这不是隐私问题，应引导对方直接提问"
+    "（例如「肖中明的手机号」「鸭婆桥的管理人员」），系统会查数据库回答。\n"
+    "- 本系统只读，拒绝任何修改、删除、导出数据的操作请求。\n"
+    "- 不确定的内容明确说不确定，不要胡编。"
+)
 
 
 def _headers(cfg: Config) -> dict[str, str]:
@@ -158,6 +193,9 @@ def _ask_openai(cfg: Config, prompt: str) -> dict[str, Any] | None:
         "max_tokens": cfg.llm_max_tokens,
         "stream": False,
     }
+    # 透传服务商特有参数（如 Qwen3 的 chat_template_kwargs.enable_thinking）
+    if cfg.llm_extra_params:
+        payload.update(cfg.llm_extra_params)
     req = urllib.request.Request(
         cfg.llm_endpoint,
         data=json.dumps(payload).encode("utf-8"),
@@ -182,6 +220,87 @@ def _ask_model(cfg: Config, prompt: str) -> dict[str, Any] | None:
     return None
 
 
+def _ask_openai_text(cfg: Config, prompt: str, system: str) -> str:
+    """OpenAI 兼容协议的自由文本回答（普通问答用，不要求 JSON）。"""
+    payload = {
+        "model": cfg.llm_model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": cfg.llm_temperature,
+        "max_tokens": max(cfg.llm_max_tokens, 512),
+        "stream": False,
+    }
+    if cfg.llm_extra_params:
+        payload.update(cfg.llm_extra_params)
+    req = urllib.request.Request(
+        cfg.llm_endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=_headers(cfg),
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=cfg.llm_timeout) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    choices = body.get("choices") or []
+    if not choices:
+        return ""
+    return str((choices[0].get("message") or {}).get("content", "")).strip()
+
+
+def _ask_ollama_text(cfg: Config, prompt: str, system: str) -> str:
+    """Ollama 原生协议的自由文本回答。"""
+    payload = {
+        "model": cfg.llm_model,
+        "system": system,
+        "prompt": prompt,
+        "stream": False,
+        "options": {
+            "temperature": cfg.llm_temperature,
+            "num_predict": max(cfg.llm_max_tokens, 512),
+        },
+    }
+    req = urllib.request.Request(
+        cfg.llm_url.rstrip("/") + "/api/generate",
+        data=json.dumps(payload).encode("utf-8"),
+        headers=_headers(cfg),
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=cfg.llm_timeout) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    return str(body.get("response", "")).strip()
+
+
+def chat_reply(question: str, cfg: Config) -> ChatResult:
+    """普通问答由大模型自由回答；任何失败都静默降级，由调用方回退到拒答话术。"""
+    result = ChatResult()
+    if not cfg.llm_enabled or cfg.llm_provider == "none":
+        result.error = "未启用"
+        return result
+    if not _service_available(cfg):
+        result.error = "模型服务不可用"
+        return result
+    try:
+        started = time.perf_counter()
+        result.attempted = True
+        if cfg.llm_provider == "openai":
+            text = _ask_openai_text(cfg, question, CHAT_SYSTEM_PROMPT)
+        elif cfg.llm_provider == "ollama":
+            text = _ask_ollama_text(cfg, question, CHAT_SYSTEM_PROMPT)
+        else:
+            result.error = "未知 provider"
+            return result
+        result.elapsed = time.perf_counter() - started
+        if text:
+            result.answer = text
+            result.used = True
+        else:
+            result.error = "模型无输出"
+    except Exception as exc:  # noqa: BLE001 - 闲聊失败绝不能让问答崩掉
+        result.error = f"{type(exc).__name__}: {exc}"[:120]
+    return result
+
+
 def has_named_bridge(plan: QueryPlan) -> bool:
     """计划里是否锁定了具体桥名/编号（用于保护规则的精确匹配不被模型覆盖）。"""
     return any("桥梁名称" in f.label or "桥梁编号" in f.label for f in plan.filters)
@@ -192,20 +311,52 @@ def has_manager_filter(plan: QueryPlan) -> bool:
     return bool(plan.manager)
 
 
-def needs_fallback(plan: QueryPlan) -> bool:
-    """判断规则结果是否"相关但答不上来"，才需要大模型兜底。
+# 问句里带「超过/至少/不少于 + 数字」= 组内数量阈值问法，规则层无法表达
+_THRESHOLD_HINT_RE = re.compile(r"(?:超过|多于|不少于|至少|不足|低于|大于|多于|少于|不到|不满)\s*[\d一二三四五六七八九十百千万两]")
 
-    明确无关（out_of_scope）和已正确解释的概念问题（explain）不兜底，
-    避免无谓地调用模型，也防止模型把无关问题误判成相关。
+
+def needs_fallback(plan: QueryPlan) -> bool:
+    """判断规则结果是否"相关但没听懂"，才需要大模型兜底。
+
+    触发场景：
+    1. 规则走了错别字模糊匹配，可能误伤（如「帮我统计一下桥」-> 「寺下桥」）；
+    2. 规则只给出了「没有任何条件的列表/计数」——说明它没提取到任何口径/实体，
+       这时交给模型再理解一次（如「哪些桥需要马上修」「桥梁数量超过20个的区县」）；
+    3. 问句带数量阈值（超过/至少/不少于 N 个）——规则层不支持 HAVING，
+       必须交给模型翻译成组内计数条件（如「拥有超过10个桥梁的乡镇」）。
+
+    明确无关（out_of_scope）、已正确解释的概念问题（explain）、
+    以及规则已经锁定口径的普通查询都不兜底，保证既有口径不被模型改写。
     """
-    # 规则走了错别字模糊匹配，可能误伤（如“帮我统计一下桥”->“寺下桥”）
     if any("最接近" in n for n in plan.notes):
         return True
-    # 注意：
-    # - need_bridge / need_topic：规则的反问本身就是最合理的处理，不需要模型；
-    # - 普通 list：模型对“异常有哪些/问题有哪些”判断不稳，会改错口径；
-    # - count / group：规则覆盖完整，且模型可能算错口径。
-    # 因此只有模糊匹配误伤才兜底，保证已有口径绝不被模型破坏。
+
+    if plan.intent == "group" and plan.having_gte is None and plan.having_gt is None:
+        if _THRESHOLD_HINT_RE.search(plan.raw or ""):
+            return True
+
+    # 裸列表：什么都没筛出来，说明没听懂
+    if (
+        plan.intent == "list"
+        and not plan.filters
+        and plan.problem is None
+        and plan.anomaly is None
+        and plan.review is None
+        and not plan.manager
+    ):
+        return True
+
+    # 裸计数：没有任何条件却直接 COUNT 全表（如「桥梁数量超过20个的区县」
+    # 被误判成「有多少座桥」），交给模型重新理解；模型也理解成总数时保留规则结果
+    if (
+        plan.intent == "count"
+        and not plan.filters
+        and plan.problem is None
+        and plan.anomaly is None
+        and plan.review is None
+        and not plan.manager
+    ):
+        return True
     return False
 
 
@@ -280,6 +431,32 @@ def _to_plan(
     if township and roles.region_column:
         plan.filters.append(Filter(f"{roles.region_column} LIKE %s", (f"%{township}%",), f"乡镇含“{township}”"))
 
+    # 村：存放在 important_target 的「村」字段，按桥梁编号子查询关联
+    # （quick_reporting 本身没有村字段）。模型输出的村名无法白名单校验
+    # （索引里没有村列表），只做基本格式校验；查不到时结果为空再明确告知。
+    village = data.get("village")
+    if (
+        isinstance(village, str)
+        and re.fullmatch(r"[\u4e00-\u9fff]{2,8}村?", village.strip())
+        and cfg.important_table
+        and roles.json_column
+        and roles.json_column.replace("_", "").isalnum()
+    ):
+        v = village.strip()
+        code_key = cfg.json_code_key or "bridgeCode"
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", code_key):
+            code_key = "bridgeCode"
+        code_expr = f"(q.{roles.json_column} ->> '{code_key}')"
+        plan.filters.append(
+            Filter(
+                f"({code_expr} IN (SELECT i.fields ->> '{IMPORTANT_CODE_KEY}' "
+                f"FROM {cfg.important_table} i WHERE i.{cfg.project_column} = %s "
+                f"AND i.fields ->> '村' LIKE %s))",
+                (cfg.project_code, f"%{v}%"),
+                f"村={v}",
+            )
+        )
+
     json_col = roles.json_column
     json_ok = bool(json_col and json_col.replace("_", "").isalnum())
     level = data.get("hidden_level")
@@ -287,8 +464,15 @@ def _to_plan(
         plan.filters.append(Filter(f"({json_col} ->> 'hiddenLevel') = %s", (str(level),), f"隐患等级={level}"))
         plan.problem = None
     remedy = data.get("remedy_plan")
+    allowed_remedy = idx.get("remedy_plans") or []
     if remedy and json_ok and isinstance(remedy, str) and len(remedy) <= 12:
-        plan.filters.append(Filter(f"({json_col} ->> 'remedyPlan') LIKE %s", (f"%{remedy}%",), f"处置方案含“{remedy}”"))
+        # 只接受库里真实存在的方案值，否则模型会把「马上修」这类口语当成字段值
+        if not allowed_remedy or remedy in allowed_remedy:
+            plan.filters.append(
+                Filter(f"({json_col} ->> 'remedyPlan') LIKE %s", (f"%{remedy}%",), f"处置方案含“{remedy}”")
+            )
+            # 方案比「有问题」更精确，两者叠加会把结果筛空（如「哪些桥需要马上修」）
+            plan.problem = None
     build_year = data.get("build_year")
     if build_year and json_ok and re_fullmatch_year(build_year):
         plan.filters.append(Filter(f"({json_col} ->> 'buildYear') LIKE %s", (f"%{build_year}%",), f"建成年代={build_year}"))
@@ -304,18 +488,45 @@ def _to_plan(
     elif intent == "group":
         plan.limit = 500
 
+    # 组内数量阈值：「拥有超过N个桥梁的乡镇」「至少N个XX」→ HAVING COUNT(*)
+    # 只接受合理范围的整数，其他一律丢弃（防模型幻觉出负数/超大值）
+    cat = data.get("count_at_least")
+    cmt = data.get("count_more_than")
+    if isinstance(cat, int) and 1 <= cat <= 10000:
+        plan.having_gte = cat
+    if isinstance(cmt, int) and 0 <= cmt <= 10000:
+        plan.having_gt = cmt
+
     if data.get("recent") is True and roles.time_column:
         if not limit:
             plan.limit = 10
         plan.order_by = "time_desc"
 
     if intent == "group":
-        plan.group_by = roles.region_column or roles.city_column
+        # 分组维度：模型给了 group_dim 就按语义层白名单校验（用维度中文名做回答文案）；
+        # 没给才回退到地区列（旧行为，兼容老问法）
+        from .semantics import dimension as _dim
+
+        group_dim = data.get("group_dim")
+        explicit_dim = isinstance(group_dim, str) and _dim(group_dim) is not None
+        if explicit_dim:
+            dim_obj = _dim(group_dim)
+            plan.group_by = dim_obj.id
+            plan.group_label = dim_obj.label
+        else:
+            plan.group_by = roles.region_column or roles.city_column
         if not plan.group_by:
             plan.intent = "count"
 
-    if not plan.filters and plan.problem is None and plan.anomaly is None and plan.review is None:
+    if intent != "group" and not plan.filters and plan.problem is None and plan.anomaly is None and plan.review is None:
         return None
+    if intent == "group":
+        # group 至少要有一项实质内容，防止模型只输出 intent=group 时退化为全表分布：
+        # ① 模型明确给出合法分组维度（如「各乡镇有多少座桥」）② 任何筛选/口径 ③ 组内数量阈值
+        has_condition = bool(plan.filters) or plan.problem is not None or plan.anomaly is not None or plan.review is not None
+        has_threshold = plan.having_gte is not None or plan.having_gt is not None
+        if not (explicit_dim or has_condition or has_threshold):
+            return None
     return plan
 
 
@@ -341,7 +552,10 @@ def fallback_unknown(
     )
     prompt = SYSTEM_PROMPT + "\n" + context + "\n用户问题：" + question + "\n只输出 JSON："
     try:
+        started = time.perf_counter()
+        result.attempted = True
         data = _ask_model(cfg, prompt)
+        result.elapsed = time.perf_counter() - started
         if not data:
             return result
         plan = _to_plan(data, cfg, roles, idx)
@@ -361,12 +575,17 @@ def fallback(
     cfg: Config,
     roles: Roles,
     index: dict[str, Any],
+    force: bool = False,
 ) -> LLMResult:
-    """规则结果不确定时调用本地模型；失败一律返回原规则结果。"""
+    """规则结果不确定时调用本地模型；失败一律返回原规则结果。
+
+    force=True 时跳过 needs_fallback 判断：用于「规则以为听懂了、但查出来是空」
+    这种只有执行后才知道的情况。
+    """
     result = LLMResult()
     if not cfg.llm_enabled:
         return result
-    if not needs_fallback(rule_plan):
+    if not force and not needs_fallback(rule_plan):
         return result
     if not _service_available(cfg):
         result.error = "模型服务不可用"
@@ -377,11 +596,15 @@ def fallback(
         f"可选区县：{', '.join(idx.get('cities', [])[:30])}\n"
         f"可选乡镇示例：{', '.join(idx.get('regions', [])[:40])}\n"
         f"可选桥名示例：{', '.join(idx.get('names', [])[:80])}\n"
+        f"可选处置方案：{', '.join(idx.get('remedy_plans', [])[:20]) or '（无）'}\n"
     )
     prompt = SYSTEM_PROMPT + "\n" + context + "\n用户问题：" + question + "\n只输出 JSON："
 
     try:
+        started = time.perf_counter()
+        result.attempted = True
         data = _ask_model(cfg, prompt)
+        result.elapsed = time.perf_counter() - started
         if not data:
             result.error = "模型无输出"
             return result

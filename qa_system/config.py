@@ -95,6 +95,40 @@ def load_llm_profile() -> tuple[dict[str, Any], str]:
     return profile, f"{active or '(未指定)'} · {where}"
 
 
+def load_db_profile() -> tuple[dict[str, Any], str]:
+    """读取 config/database.yaml 与 database.local.yaml，返回 (连接配置, 来源说明)。
+
+    优先级：database.local.yaml > database.yaml > 内置默认值。
+    环境变量 QA_HOST / QA_PORT / QA_DB / QA_USER / QA_PASSWORD 仍可覆盖。
+    """
+    base = llm_config_dir()
+    merged: dict[str, Any] = {}
+    sources: list[str] = []
+    if yaml is not None:
+        for name in ("database.yaml", "database.local.yaml"):
+            path = base / name
+            if not path.is_file():
+                continue
+            try:
+                data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            except Exception:
+                continue
+            if isinstance(data, dict):
+                merged = _deep_merge(merged, data)
+                sources.append(name)
+    merged = _interpolate(merged)
+
+    connections = merged.get("connections")
+    active = str(merged.get("active") or "")
+    profile: dict[str, Any] = {}
+    if isinstance(connections, dict) and isinstance(connections.get(active), dict):
+        profile = connections[active]
+    profile = _deep_merge(merged.get("schema") or {}, profile)
+
+    where = f"{base.name}/{' + '.join(sources)}" if sources else "内置默认值"
+    return profile, f"{active or '(未指定)'} · {where}"
+
+
 def _safe_identifier(value: str, label: str) -> str:
     """列名/表名白名单校验：只允许字母数字下划线（及中文列名），拒绝任意表达式。"""
     if not _QUALIFIED.match(value or ""):
@@ -123,6 +157,7 @@ class Config:
     important_table: str = "public.important_target"
     project_code: str = "NCQL"
     project_column: str = "project_code"
+    db_source: str = ""                 # 当前生效的连接配置与来源
 
     # 以下留空时由 schema.py 自动从表结构/样例值推断
     name_column: str | None = None
@@ -149,14 +184,16 @@ class Config:
 
     # 本地/内网大模型兜底：配置文件在 config/llm.yaml，改 active 即可切换服务商
     # 环境变量 QA_LLM_* 优先级最高，可临时覆盖不重启配置
+    # 模型名称一律写在 config/llm.yaml 的 profile 里，代码不内置任何模型名
     llm_enabled: bool = True
     llm_provider: str = "ollama"        # ollama | openai | none
     llm_url: str = "http://127.0.0.1:11434"
-    llm_model: str = "qwen2.5:3b"
+    llm_model: str = ""                 # 空表示未配置，来自 config/llm.yaml 的 profile.model
     llm_api_key: str = ""
     llm_timeout: int = 20
     llm_temperature: float = 0.0
     llm_max_tokens: int = 300
+    llm_extra_params: dict[str, Any] = field(default_factory=dict)  # 原样透传给请求体
     llm_source: str = ""                # 当前生效的 profile 与配置文件来源
 
     cache_dir: Path = field(default_factory=lambda: Path.home() / ".qa_cache")
@@ -231,17 +268,21 @@ class Config:
             llm_source += f"（环境变量覆盖 {len(env_keys)} 项）"
         enabled_default = "1" if profile.get("enabled", True) else "0"
 
+        # 数据库连接：config/database.yaml 给底，环境变量 QA_HOST 等覆盖
+        db_profile, db_source = load_db_profile()
+
         kwargs: dict[str, Any] = {
-            "host": env("HOST", "127.0.0.1"),
-            "port": int(env("PORT", "5432")),
-            "dbname": env("DB", "viewer_server"),
-            "user": env("USER", "postgres"),
-            "password": env("PASSWORD", "airsat_pass"),
-            "connect_timeout": int(env("CONNECT_TIMEOUT", "5")),
-            "table": env("TABLE", "public.quick_reporting"),
-            "important_table": env("IMPORTANT_TABLE", "public.important_target"),
-            "project_code": env("PROJECT_CODE", "NCQL"),
-            "project_column": env("PROJECT_COLUMN", "project_code"),
+            "host": env("HOST", str(db_profile.get("host", "127.0.0.1"))),
+            "port": int(env("PORT", str(db_profile.get("port", 5432)))),
+            "dbname": env("DB", str(db_profile.get("dbname", "viewer_server"))),
+            "user": env("USER", str(db_profile.get("user", "postgres"))),
+            "password": env("PASSWORD", str(db_profile.get("password", "airsat_pass"))),
+            "connect_timeout": int(env("CONNECT_TIMEOUT", str(db_profile.get("connect_timeout", 5)))),
+            "table": env("TABLE", str(db_profile.get("table", "public.quick_reporting"))),
+            "important_table": env("IMPORTANT_TABLE", str(db_profile.get("important_table", "public.important_target"))),
+            "project_code": env("PROJECT_CODE", str(db_profile.get("project_code", "NCQL"))),
+            "project_column": env("PROJECT_COLUMN", str(db_profile.get("project_column", "project_code"))),
+            "db_source": db_source,
             "name_column": os.getenv("QA_NAME_COLUMN") or None,
             "code_column": os.getenv("QA_CODE_COLUMN") or None,
             "problem_column": os.getenv("QA_PROBLEM_COLUMN") or None,
@@ -259,11 +300,12 @@ class Config:
             "llm_enabled": env("LLM_ENABLED", enabled_default).lower() not in {"0", "false", "no", "off"},
             "llm_provider": env("LLM_PROVIDER", str(profile.get("provider", "ollama"))).lower(),
             "llm_url": env("LLM_URL", str(profile.get("base_url", "http://127.0.0.1:11434"))),
-            "llm_model": env("LLM_MODEL", str(profile.get("model", "qwen2.5:3b"))),
+            "llm_model": env("LLM_MODEL", str(profile.get("model", ""))),
             "llm_api_key": env("LLM_API_KEY", str(profile.get("api_key", ""))),
             "llm_timeout": int(env("LLM_TIMEOUT", str(profile.get("timeout", 20)))),
             "llm_temperature": float(env("LLM_TEMPERATURE", str(profile.get("temperature", 0)))),
             "llm_max_tokens": int(env("LLM_MAX_TOKENS", str(profile.get("max_tokens", 300)))),
+            "llm_extra_params": dict(profile.get("extra_params") or {}),
             "llm_source": llm_source,
         }
         raw_values = os.getenv("QA_PROBLEM_TRUE_VALUES")
@@ -295,9 +337,10 @@ class Config:
         else:
             llm = f"{self.llm_provider} · {self.llm_model} @ {self.llm_url}"
         return (
-            f"数据库:   {self.user}@{self.host}:{self.port}/{self.dbname}\n"
+            f"地址:     {self.user}@{self.host}:{self.port}/{self.dbname}\n"
             f"表:       {self.table}\n"
             f"项目:     {self.project_column} = '{self.project_code}'\n"
+            f"连接来源: {self.db_source or '内置默认值'}\n"
             f"大模型:   {llm}\n"
             f"配置来源: {self.llm_source or '内置默认值'}\n"
             f"密钥:     {self.masked_key()}"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,7 +23,38 @@ from .db import (
 )
 from .demo import create_demo_session
 from .engine import run_query
-from .nlp import parse
+from .llm import chat_reply, fallback
+from .nlp import NEED_TOPIC_REPLY, parse, snapshot
+
+# 规则和模型都没听懂时的反问，不再返回「没有找到符合条件的桥梁」
+RETRY_UNSURE_REPLY = (
+    "没太理解这个问题。请换个说法，例如"
+    "「有问题的桥梁有多少个」「按乡镇统计异常桥梁」「鸭婆桥的坐标」。"
+)
+
+# 命中这些 label 说明问句已经锁定了具体实体，查不到就是真没有，
+# 不需要再拿给模型重试
+_LOCK_LABELS = ("桥梁名称", "桥梁编号", "区域=", "地区=", "城市=", "管理人员=", "村=")
+
+
+def _locked_entity(plan) -> bool:
+    if plan.manager:
+        return True
+    return any(any(key in f.label for key in _LOCK_LABELS) for f in plan.filters)
+
+
+def _is_bare_list(plan) -> bool:
+    """规则只给了一个没有任何约束的列表，等于没听懂。"""
+    return (
+        plan.intent == "list"
+        and not plan.filters
+        and plan.problem is None
+        and plan.anomaly is None
+        and plan.review is None
+        and not plan.manager
+        and not plan.group_by
+    )
+
 
 def format_error(exc: Exception) -> str:
     if isinstance(exc, UnicodeDecodeError) and exc.object:
@@ -38,18 +70,138 @@ class Session:
     roles: Roles
     index: dict[str, Any]
     dialect: str
+    # 多轮上下文：上一问的口径/实体快照，供「那醴陵市呢」「它呢」承接。
+    # 网页端每个请求新建 Session，由 web.py 按 session_id 存取并传入。
+    context: dict[str, Any] | None = None
+
+    def resolve(self, question: str, context: dict[str, Any] | None = None) -> dict:
+        """解析 + 执行，含大模型兜底、多轮承接与可见标记。
+
+        命令行的 ask、网页的 /api/ask 都必须走这一条路径，
+        否则「模型兜底」只在一处生效，另一处仍然是纯 SQL。
+        context 不传时使用 Session 自己的记忆（命令行长会话）。
+        """
+        started = time.perf_counter()
+        ctx = context if context is not None else self.context
+        plan = parse(question, self.cfg, self.roles, self.index, context=ctx)
+        result = run_query(self.conn, plan, self.cfg, self.roles, dialect=self.dialect)
+        model_used = "由本地模型辅助理解" in "；".join(plan.notes)
+
+        # 规则给出了空结果、又没锁定任何实体、也不是「已知为空」（如地名不存在）：
+        # 说明它很可能没听懂，按最初的设计交给大模型再理解一次。
+        # identity（身份自述）是特判文本、天然没有数据行，必须排除，
+        # 否则会被误当成「没听懂」强行送进模型。
+        if (
+            not model_used
+            and not result["rows"]
+            and self.cfg.llm_enabled
+            and plan.intent not in {"out_of_scope", "explain", "identity", "read_only", "need_bridge", "need_topic"}
+            and not plan.empty_hint
+            and not _locked_entity(plan)
+        ):
+            retry = fallback(question, plan, self.cfg, self.roles, self.index, force=True)
+            plan.model_attempted = plan.model_attempted or retry.attempted
+            plan.model_elapsed += retry.elapsed
+            if retry.error:
+                plan.model_error = retry.error
+            if retry.used and retry.plan is not None:
+                candidate = run_query(self.conn, retry.plan, self.cfg, self.roles, dialect=self.dialect)
+                retry.plan.model_attempted = plan.model_attempted
+                retry.plan.model_elapsed = plan.model_elapsed
+                retry.plan.model_error = plan.model_error
+                plan, model_used = retry.plan, True
+                result = candidate if candidate["rows"] else {**result, "answer": RETRY_UNSURE_REPLY}
+
+        # 与桥梁无关的普通问答：交给大模型自由回答（意图分类已由规则+模型完成），
+        # 模型不可用时才退回拒答话术。桥梁统计数字永远不进大模型，由 SQL 计算。
+        chat_used = False
+        if plan.intent == "out_of_scope" and not model_used and self.cfg.llm_enabled:
+            cr = chat_reply(question, self.cfg)
+            if cr.attempted:
+                plan.model_attempted = True
+                plan.model_elapsed += float(cr.elapsed or 0.0)
+                if cr.error:
+                    plan.model_error = plan.model_error or cr.error
+            if cr.used and cr.answer:
+                result = {
+                    **result,
+                    "answer": cr.answer,
+                    "sql": "",
+                    "params": [],
+                    "plan": "大模型自由问答",
+                }
+                chat_used = True
+
+        if chat_used:
+            route = "chat"
+        elif model_used:
+            route = "llm"
+        elif plan.intent == "identity":
+            route = "identity"
+        elif plan.intent == "read_only":
+            route = "read_only"
+        elif plan.intent in {"need_bridge", "need_topic"} or result["answer"] == RETRY_UNSURE_REPLY:
+            route = "clarify"
+        elif plan.intent == "out_of_scope":
+            route = "out_of_scope"
+        else:
+            route = "rules"
+
+        parts: list[str] = []
+        if model_used:
+            detail = plan.describe(include_intent=False)
+            parts.append(f"（大模型理解：{detail or '未能提取出条件'}）")
+        elif route == "clarify" and plan.model_attempted:
+            parts.append("（大模型已尝试，但未能确定统计条件）")
+        parts.append(result["answer"])
+        # 说清楚了却查不到，多半是这个口径的字段在本地库里为空，
+        # 不解释的话用户只会觉得「系统坏了」
+        if plan.problem and not result["rows"]:
+            parts.append(
+                "说明：「有问题/隐患」口径依赖隐患等级字段（hiddenLevel），"
+                "本地库这一列是空的，所以恒为 0。"
+            )
+
+        # 更新会话记忆：只记真正的查询类意图（身份/口径说明/反问不清空记忆）
+        new_ctx = snapshot(plan)
+        if new_ctx is not None:
+            self.context = new_ctx
+
+        return {
+            "answer": "\n".join(parts),
+            "sql": result["sql"],
+            "params": result["params"],
+            "plan": result["plan"],
+            "rows": result["rows"],
+            "model_used": model_used,
+            "model_attempted": plan.model_attempted,
+            "model_elapsed": round(plan.model_elapsed, 3),
+            "model_error": plan.model_error,
+            "route": route,
+            "elapsed": round(time.perf_counter() - started, 3),
+            "notes": [n for n in plan.notes if n != "由本地模型辅助理解"],
+            "context": new_ctx,
+        }
 
     def ask(self, question: str, verbose: bool = False) -> str:
-        plan = parse(question, self.cfg, self.roles, self.index)
-        result = run_query(self.conn, plan, self.cfg, self.roles, dialect=self.dialect)
-        parts = [result["answer"]]
+        data = self.resolve(question)
+        parts: list[str] = [data["answer"]]
         if verbose:
             parts.append("")
-            parts.append(f"理解：{result['plan']}")
-            parts.append(f"SQL：  {result['sql']}")
-            parts.append(f"参数： {result['params']}")
-        if plan.notes:
-            parts.append("提示：" + "；".join(plan.notes))
+            parts.append(f"理解：{data['plan']}")
+            parts.append(f"SQL：  {data['sql']}")
+            parts.append(f"参数： {data['params']}")
+            if data["model_used"]:
+                parse_label = "大模型兜底"
+            elif data["route"] == "chat":
+                parse_label = "大模型自由问答"
+            elif data["route"] == "identity":
+                parse_label = "身份自述"
+            else:
+                parse_label = "正则规则"
+            parts.append(f"解析： {parse_label}")
+        if data["notes"]:
+            parts.append("提示：" + "；".join(data["notes"]))
         return "\n".join(parts)
 
     def close(self) -> None:
@@ -169,15 +321,29 @@ def main(argv: list[str] | None = None) -> int:
     question = " ".join(args.question)
 
     if command == "config":
+        from . import semantics
+
         print(cfg.summary())
+        print(f"语义层:   {semantics.describe()}")
         print(f"缓存目录: {cfg.cache_dir}")
+
+        # 数据库连通性：直接给结论，省得去网页上点一下才发现连不上
+        try:
+            from .db import connect
+
+            conn = connect(cfg)
+            conn.close()
+            print("数据库:   在线")
+        except Exception as exc:
+            print(f"数据库:   离线 —— {format_error(exc)[:70]}")
+
         if cfg.llm_enabled:
             from .llm import probe
 
             ok = probe(cfg)
-            print(f"连通性:   {'在线' if ok else '离线（自动降级为纯规则模式）'}")
+            print(f"模型:     {'在线' if ok else '离线（自动降级为纯规则模式）'}")
         else:
-            print("连通性:   —（模型未启用）")
+            print("模型:     —（未启用）")
         return 0
 
     if command == "serve":

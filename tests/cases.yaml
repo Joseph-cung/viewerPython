@@ -1,0 +1,320 @@
+# ============================================================================
+# 回归用例
+#
+# 两部分：
+#   parse   不需要数据库，验证「问句 -> 意图/维度/SQL」是否正确
+#   answer  需要数据库，验证真实数字（快照 2026-12-02，数据变了要同步更新）
+#
+# 跑法：
+#   python tests/check.py           只跑 parse（无需数据库）
+#   python tests/check.py --db      连库跑全部
+#
+# 加新问法：先在这里登记，改完代码跑一遍，全绿再交付。
+# 顺序不能反 —— 先改代码再补用例，等于没有基线。
+# ============================================================================
+
+parse:
+
+  # ---- 本次新增：分组维度 ------------------------------------------------
+  - q: 按隐患等级统计桥梁
+    intent: group
+    group_by: hidden_level
+    sql_has: ["fields->>'hiddenLevel'", "GROUP BY 1"]
+    sql_not: [">= 1"]        # 分组时不能再筛「只看有问题」
+
+  - q: 按处置方案统计桥梁
+    intent: group
+    group_by: remedy_plan
+    sql_has: ["fields->>'remedyPlan'"]
+    sql_not: ["LIKE"]        # 不能把「统计桥梁」当成方案值
+
+  - q: 各个年代的桥有多少
+    intent: group
+    group_by: build_decade
+    sql_has: ["/ 10 * 10"]
+
+  - q: 问题最多的5个乡镇
+    intent: group
+    group_by: township
+    sql_has: ["LIMIT %s"]
+
+  - q: 问题最少的3个区县
+    intent: group
+    group_by: district
+    sql_has: ["regexp_match"]
+
+  - q: 按核查状态统计
+    intent: group
+    group_by: review_state
+    sql_has: ["已核查"]
+
+  - q: 按异常状态统计
+    intent: group
+    group_by: anomaly_state
+    sql_has: ["insarImage"]
+
+  - q: 各区县的桥有多少
+    intent: group
+    group_by: district
+
+  - q: 按结构类型统计
+    intent: group
+    group_by: structure_type
+
+  - q: 按结构材料统计
+    intent: group
+    group_by: material
+
+  - q: 按整治进度统计
+    intent: group
+    group_by: remedy_progress
+
+  # 二维交叉：问句里出现两个维度
+  - q: 各乡镇的隐患程度分布
+    intent: group
+    group_by: township
+    group_by2: hidden_degree
+    sql_has: ["GROUP BY 1, 2"]
+
+  - q: 各区县的结构类型分布
+    intent: group
+    group_by: district
+    group_by2: structure_type
+    sql_has: ["GROUP BY 1, 2"]
+
+  # 维度名里含「隐患」，但问的是分布，不能叠加「只看有问题」的筛选
+  - q: 按隐患程度统计
+    intent: group
+    group_by: hidden_degree
+    sql_not: [">= 1"]
+
+  # 反过来：明确说了「问题桥梁」，就要保留口径筛选
+  - q: 按隐患程度统计问题桥梁
+    intent: group
+    group_by: hidden_degree
+    sql_has: [">= 1"]
+
+  # ---- 本次新增：占比 ----------------------------------------------------
+  - q: 问题桥占比多少
+    intent: count
+    ratio: true
+    sql_has: ["FILTER (WHERE"]
+
+  - q: 异常桥占比
+    intent: count
+    ratio: true
+    sql_has: ["insarImage", "FILTER (WHERE"]
+
+  # ---- 本次新增：处置方案值筛选 ------------------------------------------
+  - q: 拆除重建的有多少座
+    intent: count
+    sql_has: ["remedyPlan", "LIKE"]
+
+  # ---- 回归：六种口径 ------------------------------------------------
+  - q: 查出来有问题的桥梁有哪些
+    intent: list
+    sql_has: [">= 1"]
+
+  - q: 异常的桥梁有多少个
+    intent: count
+    sql_has: ["insarImage"]
+
+  - q: 正常的桥梁有多少个
+    intent: count
+    sql_has: ["NOT (fields ? 'insarImage')"]
+
+  - q: 没有问题的桥梁有多少个
+    intent: count
+    sql_has: ["NOT COALESCE"]
+
+  - q: 未核查的桥梁有多少个
+    intent: count
+    sql_has: ["review"]
+
+  # ---- 回归：默认分组与详情 --------------------------------------------
+  - q: 醴陵市的桥梁分布状况
+    intent: group
+    sql_has: ["GROUP BY 1"]
+
+  - q: 按乡镇统计问题桥梁数量
+    intent: group
+    group_by: township
+    sql_has: ["address", ">= 1"]
+
+  # ---- 本轮修复的四条（原来会答错或拒答）-------------------------------
+  # 1) 人员问句不带「桥」字时也要能识别
+  - q: 黄讯负责多少座
+    intent: count
+    sql_has: ["管护联络人"]
+
+  # 2) 口径概念解释不该被范围守卫拦掉
+  - q: 问题和异常有什么区别
+    intent: explain
+
+  # 3) TopN 要支持升序（原来永远按数量降序，问「最少」给的是「最多」）
+  - q: 桥梁最少的3个区县
+    intent: group
+    group_by: district
+    sql_has: ["ORDER BY total ASC"]
+
+  # 4) 不存在的地名不能退化成查全库
+  - q: 火星县有多少座桥
+    intent: count
+    sql_has: ["1 = 0"]
+
+  # 地名校验不能误伤维度词（「按乡镇」「各区县」不是地名）
+  - q: 按乡镇统计异常桥梁
+    intent: group
+    group_by: township
+    sql_not: ["1 = 0"]
+
+  # ---- 回归：澄清与拒答 ------------------------------------------------
+  # 不用具体桥名测 need_bridge：训练过索引后桥名会被锁定成 detail，
+  # 结果随索引有无而变。这里用不带桥名的纯属性问句。
+  - q: 经纬度是多少
+    intent: need_bridge
+
+  - q: 帮我统计一下
+    intent: need_topic
+
+  # ---- 智能体能力：身份/能力自述（原来「你好」被当范围外拒答）-----------
+  - q: 你是谁
+    intent: identity
+
+  - q: 你能做什么
+    intent: identity
+
+  - q: 你会查什么
+    intent: identity
+
+  - q: 你好
+    intent: identity
+
+  # 联系方式问法：管护联络人/电话是库里的业务数据，必须查库回答
+  - q: 肖中明的手机号是多少
+    intent: manager_contact
+    manager: 肖中明
+
+  - q: 凌新辉的联系电话
+    intent: manager_contact
+    manager: 凌新辉
+
+  # 范围外泛问不能把「管理人员」当成名字
+  - q: 今天天气怎么样
+    intent: out_of_scope
+
+  - q: 今天乡镇有多少人
+    intent: out_of_scope     # 有维度词但无桥无口径，必须拦住
+
+  # ---- 智能体能力：只读系统拒绝写操作 ----------------------------------
+  - q: 删除所有问题桥梁
+    intent: read_only
+
+  - q: 把这些桥梁记录清空
+    intent: read_only
+
+  # ---- 智能体能力：多轮上下文承接 --------------------------------------
+  # 「那醴陵市呢」= 沿用上一问的口径（异常），换成醴陵市
+  - q: 那醴陵市呢
+    intent: count
+    context_of: 异常的桥梁有多少个
+    anomaly: true
+    filters_contain: ["地区=醴陵市"]
+
+  # 「它呢」= 上一问锁定的地区/口径全部沿用
+  - q: 它呢
+    intent: count
+    context_of: 石峰区异常的桥梁有多少个
+    anomaly: true
+    filters_contain: ["地区=石峰区"]
+
+  # 「那管理人员呢」= 原本因缺桥名被反问，承接上一问的桥后直接查详情
+  - q: 那管理人员呢
+    intent: detail
+    context_of: 鸭婆桥有什么问题
+    filters_contain: ["桥梁名称"]
+
+  # 换了实体但本句自带新口径：不能沿用上一问的「异常」
+  - q: 那醴陵市有多少座桥
+    intent: count
+    context_of: 异常的桥梁有多少个
+    anomaly: null            # 「有多少座」是问总数，不该继承异常口径
+    filters_contain: ["地区=醴陵市"]
+
+  # 统计结果转名单：「分别叫什么」承接上一问的口径，把数量变成名字清单
+  - q: 分别叫什么
+    intent: list
+    context_of: 异常的桥梁有多少个
+    anomaly: true
+
+  - q: 它们分别叫什么
+    intent: list
+    context_of: 石峰区异常的桥梁有多少个
+    anomaly: true
+    filters_contain: ["地区=石峰区"]
+
+answer:
+
+  - q: 异常的桥梁有多少个
+    expect: "共 1637 座"
+
+  - q: 正常的桥梁有多少个
+    expect: "共 314 座"
+
+  - q: 一共有多少座有问题的桥梁
+    expect: "共 14 座"
+    known_gap: 派生数据缺少 hiddenLevel，线上为 14 座；需要真实 quick_reporting 导出
+
+  - q: 没有问题的桥梁有多少个
+    expect: "共 1937 座"
+    known_gap: 同上，hiddenLevel 缺失导致口径无法还原
+
+  - q: 已核查的桥梁有多少个
+    expect: "共 1951 座"
+
+  - q: 未核查的桥梁有多少个
+    expect: "共 0 座"
+
+  - q: 按隐患等级统计桥梁
+    expect: "按隐患等级统计结果如下"
+    known_gap: 派生数据缺 hiddenLevel，现在会明确提示「字段为空」而非静默返回未知
+
+  - q: 按处置方案统计桥梁
+    expect: "按处置方案统计结果如下"
+
+  - q: 各个年代的桥有多少
+    expect: "按建成年代统计结果如下"
+
+  - q: 按结构类型统计
+    expect: "按结构类型统计结果如下"
+
+  - q: 按隐患程度统计
+    expect: "按隐患程度统计结果如下"
+
+  - q: 各乡镇的隐患程度分布
+    expect: "按乡镇 × 隐患程度 分布"
+
+  - q: 桥梁最多的5个乡镇
+    expect: "按乡镇统计结果如下"
+
+  - q: 问题桥占比多少
+    expect: "其中 14 座有问题"
+    known_gap: 同上，hiddenLevel 缺失
+
+  - q: 石峰区有多少个桥梁
+    expect: "共 16 座"
+
+  - q: 凌新辉管理了哪些桥梁
+    expect: "共找到 8 座桥梁"
+
+  - q: 黄讯负责多少座
+    expect: "共 6 座"
+
+  - q: 桥梁最少的3个区县
+    expect: "石峰区"
+
+  - q: 火星县有多少座桥
+    expect: "没有找到「火星县」"
+
+  - q: 问题和异常有什么区别
+    expect: "这几个口径不一样"

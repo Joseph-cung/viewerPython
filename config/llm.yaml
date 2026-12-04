@@ -16,7 +16,7 @@
 # 也支持环境变量插值 ${VAR}，容器化部署时用这个更安全。
 # ============================================================================
 
-active: ollama-local
+active: vllm-intranet
 
 profiles:
 
@@ -34,12 +34,17 @@ profiles:
   # 只要服务提供 /v1/chat/completions 就能接，不需要改代码。
   vllm-intranet:
     provider: openai                    # OpenAI 兼容协议
-    base_url: http://10.0.0.10:8000     # 带不带 /v1 都可以，程序会自动补全
-    model: Qwen2.5-7B-Instruct
-    api_key: "${QA_LLM_API_KEY}"
-    timeout: 30
-    temperature: 0
-    max_tokens: 300
+    base_url: http://192.168.1.239:4000 # 带不带 /v1 都可以，程序会自动补全
+    model: qwen3.8-27b
+    api_key: ""
+    timeout: 60                         # 27B 且长 prompt，慢一些，给足
+    temperature: 0                      # 抽取任务必须为 0
+    max_tokens: 400
+    # Qwen3 系是推理模型，默认会先吐 reasoning_content、content 为空。
+    # 关掉思考模式，否则解析不到 JSON。
+    extra_params:
+      chat_template_kwargs:
+        enable_thinking: false
 
   # ---- 云端 API（仅在允许出网时使用）----------------------------------
   deepseek:

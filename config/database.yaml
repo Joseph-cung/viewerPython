@@ -1,0 +1,41 @@
+# ============================================================================
+# 数据库连接配置
+#
+# 切换环境：改 active 一行。
+# 换地址/账号：改对应 connection 的字段。
+# 密码不要写在会进版本库的文件里 —— 用 ${VAR} 走环境变量，或写到
+# 同目录的 database.local.yaml（已 gitignore）。
+#
+# 环境变量 QA_HOST / QA_PORT / QA_DB / QA_USER / QA_PASSWORD 优先级最高，
+# 可用于临时覆盖或容器部署。
+# ============================================================================
+
+active: local
+
+connections:
+
+  # ---- 本机 ------------------------------------------------------------
+  local:
+    host: 127.0.0.1
+    port: 5432
+    dbname: viewer_server
+    user: postgres
+    password: airsat_pass
+    project_code: NCQL
+
+  # ---- 公司内网数据库 --------------------------------------------------
+  # 把 host 换成实际地址即可；密码建议走环境变量
+  intranet:
+    host: 10.0.0.20
+    port: 5432
+    dbname: viewer_server
+    user: postgres
+    password: "${QA_DB_PASSWORD}"
+    project_code: NCQL
+
+# 表结构（一般不用改）
+schema:
+  table: public.quick_reporting
+  important_table: public.important_target
+  project_column: project_code
+  connect_timeout: 5

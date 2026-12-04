@@ -1,53 +1,44 @@
-# NCQL 桥梁问答系统 — 长期约定
+# NCQL 桥梁问答系统 — 项目约定
 
-## 用户硬性要求
+## 硬性要求
 
-- **一定要考虑到用户问到的任何问题。** 用户每提出一个问法或指出一个错误答案，必须先原样复现，定位解析/口径/SQL 的原因，修复后做全量回归，并重启网页服务；不能直接说“不支持”或给一个看似合理的默认结果。
-- 回答中不要展示 `project_code='NCQL'` 或“在记录中，”这类前缀；但 SQL 里必须始终保留该限定。
-- 无关问题统一回复：`我还在学习中，请不要问与本项目无关的问题。` 但不带“桥”字的本项目统计问法（如“正常数量有多少个”）必须放行。
-- 无法理解的**相关**问题要给澄清提示（如“请告诉我是哪座桥”“请说明想统计什么”），不要静默返回全部记录或错误数字。
+- 用户提出的任何问法必须先复现、定位原因、修复、全量回归、重启服务；不允许回答"不支持"或给默认结果。
+- 回答文案不展示 `project_code='NCQL'` 等内部前缀；SQL 中必须始终保留该限定。
+- 无法理解的相关问题给澄清提示，不静默返回全量或错误数字。
 
 ## 业务口径（不可混用）
 
-- 异常 / 不正常 = `fields ? 'insarImage'`（InSAR 形变异常），当前 1637 座。
-- 正常 / 无异常 = 没有 `insarImage`，当前 314 座。
-- 有问题 / 隐患 / 病害 / 危险 / 风险 / 缺陷 / 损毁 / 不合格 = `fields.hiddenLevel >= 1`，当前 14 座。
-- 没有问题 / 无隐患 / 合格 / 已修复 / 无病害 = `hiddenLevel < 1`，当前 1937 座。
-- 已核查 = `review IN (1,2)`，1951 座；未核查 = `review` 为 NULL 或不在 1/2，0 座。
-- 坐标字段是 `center`（PostGIS geometry），用 `ST_AsText(center)` 转成“经度/纬度”。
-- 管理人员/负责人以 `public.important_target.fields->>'管护联络人'` 为准（另有 `联络电话`），`quick_reporting.fields->>'managerName'` 只作兜底。两表按 `quick_reporting.fields->>'bridgeCode' = important_target.fields->>'桥梁编号'` 一对一关联，NCQL 均为 1951 条。“某人管理/负责/管护哪些桥梁”必须按人名精确过滤；查不到的人返回 0，不能退化为全量列表。当前凌新辉 8 座、黄讯 6 座、肖秋明 4 座。
-- important_target 还是静态属性的权威来源：村/乡镇/县市区/地理位置、建设年份、整治方案/进度/预算、隐患程度、结构材料/类型、交通系统桥梁、是否废弃、问题描述。详情优先展示这些字段。但异常/隐患/核查/区县/数量等统计口径仍只按 quick_reporting 计算，未被 important_target 改变。
-- 属性筛选：隐患等级、处置方案、建成年代、创建年份都从 `fields` JSON 或 `created_at` 精确过滤。
-- **区县归属以编号前缀为准**：`code` 第 3 段前两位是区县缩写（SF=石峰区、HT=荷塘区、TY=天元区、LS=芦淞区、LK=渌口区、LL=醴陵市、YL=炎陵县、CL=茶陵县、YX=攸县）。部分记录 address 被错填（如 3 条 SF 前缀填成雨花区/荷塘区），所以地区筛选必须“地址 LIKE 区县% OR code LIKE '%-前缀%'”。石峰区正确数量 16（按地址只有 13）。映射由 `train` 从数据多数投票生成到索引 `city_prefixes`。
+- 异常 = `fields ? 'insarImage'`（InSAR 形变），1637 座；正常 = 无 insarImage，314 座。
+- 有问题 = `fields.hiddenLevel >= 1`（真实库 14 座）；无问题 = `< 1`。
+- 已核查 = `review IN (1,2)`，1951 座；未核查 = 0 座。
+- 坐标字段 `center`：真实库为 PostGIS geometry（`ST_AsText`），本地派生库为 text `POINT(x y)`，`Roles.coordinate_is_geometry` 自动区分。
+- 管护联络人/联络电话以 `important_target.fields` 为准，两表按 bridgeCode = 桥梁编号 一对一关联；人员查询按人名精确过滤，查无此人返回 0。
+- important_target 是静态属性（村/乡镇/县市区/建设年份/整治方案/结构等）的权威来源；统计口径仍按 quick_reporting 计算。
+- 区县归属以编号前缀为准，不按地址（SF=石峰区…YX=攸县）；筛选条件为「地址 LIKE 区县% OR code LIKE '%-前缀%'」。石峰区 16（按地址仅 13）。
 
-## 架构决定（2026-12-02）
+## 架构
 
-- **规则优先 + 本地 Ollama 模型兜底 + 参数化 SQL 执行层**；不改向量检索/RAG。
-- 用户最初选“保持现状”，后改主意要求升级；确认策略为“LLM 兜底”，接口为“本地 Ollama”。
-- 理由：用户关心精确统计数字（1637/14/314/0），数字仍全部由 SQL 计算；模型只把中文翻译成结构化条件（JSON），不接触数据库、不生成 SQL，输出经白名单校验后才转成查询条件。
-- **兜底触发范围刻意收窄**（2026-12-02 实测后定）：仅 ① 规则走了错别字模糊匹配、② 规则判为范围外但可能是项目新问法 两种情况。普通 list / count / group / need_bridge / need_topic 都不兜底——实测模型会把“异常有哪些”误判无关、“问题有哪些”改错口径、“最近10座异常桥梁”丢失条数限制。规则已精确锁定桥名时禁止模型覆盖。
-- 环境：Ollama 0.40.19（winget 装，`--source winget`），模型 `qwen2.5:3b`（1.9GB）；服务 127.0.0.1:11434，开机自启。本机 GPU 为 GTX 1660 SUPER 6GB，7B q4 是显存天花板。
-- `python main.py train` 只重建桥名/编号/区域/区县前缀索引，不是模型训练，无需反复运行。
-
-## 大模型接入（2026-12-03 起）
-
-- **配置文件在 `config/llm.yaml`**，改 `active` 一行即可切换服务商（`ollama-local` / `vllm-intranet` / `deepseek` / `none`），不必改代码。
-- `provider` 支持 `ollama` 原生协议与 `openai` 兼容协议（vLLM / LM Studio / Xinference / 云端）；`base_url` 带不带 `/v1` 都能自动补全。
-- 优先级：`QA_LLM_*` 环境变量 > `config/llm.local.yaml`（已 gitignore，放真实密钥）> `config/llm.yaml` > 内置默认。密钥支持 `${QA_LLM_API_KEY}` 插值。
-- 诊断命令：`python main.py config` 打印生效 profile、脱敏密钥、服务连通性。
-- 模型不可用（连不上/超时/输出非法）一律静默降级回规则结果，绝不让问答失败。
-
-## 架构路线（2026-12-03 老板确认，实施中）
-
-- 方向：**模型只负责理解，代码负责计算**。数字永远由 SQL 算出，模型碰不到 SQL，也碰不到数值。
-- 语义层用 YAML 描述「业务概念 → SQL 片段」（如 `hidden: CAST(fields->>'hiddenLevel' AS INTEGER) >= 1`），**不是**「问法 → 意图」映射。加口径只改 YAML，不改 Python。
-- 正则解析冻结为**快路径**：命中就直接出结果、不进模型；未命中才进模型慢路径；模型也不确定就反问。不再往正则里加新问法。
-- 换模型（3B→7B）只能提升句式理解，**不能替代语义层**——模型本身不认识 `hiddenLevel` / `insarImage` 的口径区分。
-- 当前 P0 缺口（待语义层解决）：`按隐患等级统计桥梁` 答错，因为 `engine.build_query` 的 group 分支把分组字段写死成 `region_column`。
+- 路由优先级：① 正则快路径（命中秒出）→ ② 大模型理解 + 查库（默认假设用户问项目数据，问什么字段答什么字段）→ ③ 确认无关才大模型自由问答 → ④ 不确定则反问。数字永远由 SQL 计算，模型不接触数据库、不生成 SQL。
+- 兜底触发三类：① 错别字模糊匹配；② 规则只给出裸列表/裸计数；③ 问句带数量阈值（HAVING）或执行结果为空且未锁定实体（`Session.resolve` force 重试）。规则已锁定桥名/人员/区县/口径时模型无权改写。
+- 统一入口 `Session.resolve`：命令行与网页 `/api/ask` 共用，禁止绕过（曾导致模型兜底只在命令行生效）。
+- 模型参与可见：回答开头「（大模型理解：…）」+ 路由标签；接口返回 route / model_used / model_attempted / elapsed。
+- 模型不可用一律静默降级回规则结果；规则和模型都没听懂 → 反问，不返回假的"没有找到"。
+- 数据库连接 autocommit；`engine.execute` 失败立即回滚——否则事务 aborted 会连锁毁掉后续所有查询。
+- 幻觉防护：模型输出的实体/方案值必须来自训练索引白名单；语义层（config/semantics.yaml，13 维度，mtime 热加载）只对 postgres 且表结构匹配时启用。
+- 大模型配置在 `config/llm.yaml`（active 切换服务商），模型名称只存在于配置文件，代码不内置模型名；当前 active = vllm-intranet（qwen3.8-27b @ 192.168.1.239:4000）。Qwen3 需 `chat_template_kwargs.enable_thinking: false`。
+- 配置优先级：`QA_LLM_*` 环境变量 > `config/llm.local.yaml`（gitignore，放密钥）> `config/llm.yaml` > 内置默认。
 
 ## 工作方式
 
-- 每次改动后运行：`python main.py train`（多次确认索引一致）+ 全量中文问句回归 + `python main.py serve --port 8771` 重启。
-- 页面地址：本机 `http://127.0.0.1:8771`，局域网 `http://192.168.49.213:8771`；入口 `main.py`，包 `qa_system`。
-- Web 服务默认绑定 `0.0.0.0`（`--host` 可改），允许局域网设备访问；Windows 防火墙已加入站规则 `QA Web 8771`（TCP 8771，Domain/Private/Public 放行）。前端 API 用相对路径，换 IP 无需改代码。
-- 数据库：`127.0.0.1:5432 / viewer_server / public.quick_reporting`，项目固定 NCQL。
+- 改动后：`python main.py train`（重建索引，非模型训练）+ `python tests/check.py --db` 全量回归 + `python main.py serve --port 8771` 重启。
+- 改问法必须先补 `tests/cases.yaml` 用例。当前基线：64 通过 / 0 失败 / 4 条 known_gap（hiddenLevel 缺口）。
+- 正则层冻结为快路径，新问法优先扩模型协议词汇表，不加正则。
+- Web 绑定 0.0.0.0，防火墙入站规则 `QA Web 8771`（TCP 8771）。
+
+## 本地数据库
+
+- PostgreSQL 16.10 便携版 `C:\Users\RC\pgsql`（postgres/airsat_pass，5432/viewer_server）；任务计划程序 `PG_NCQL_QA` 登录自启；手动 `scripts/db_start.bat` / `db_stop.bat`。
+- 不装 PostGIS（缺 sqlite3.dll 导致 libproj 加载失败），坐标存 text，代码自动兼容 geometry。
+- 数据由 `important_target.csv`（61395 行）派生：`python scripts/setup_db.py --auto-start` 一条命令完成。派生一致：异常 1637/314、核查 1951/0 与线上一致。
+- 唯一缺口：`hiddenLevel` 不在 CSV，「有问题」恒为 0（真实库 14）。补法：导出真实库 `id, fields, review` 三列。
+- 交接文档在 `docs/交接文档.md`（同事用原库：database.yaml active 切 intranet，无需装库）。

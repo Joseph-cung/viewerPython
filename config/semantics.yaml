@@ -1,0 +1,131 @@
+# ============================================================================
+# 语义层：业务概念 -> SQL 片段
+#
+# 与 llm.yaml 的分工：
+#   llm.yaml        决定「用哪个模型去听懂人话」
+#   semantics.yaml  决定「听懂之后，数字怎么算」
+#
+# 这里只描述怎么算，不描述怎么问。问法识别在 nlp.py，口径词表在这里。
+# 加一个分组维度 = 在 dimensions 里加一段；不需要改任何 Python 代码。
+# 改完保存即生效（按文件 mtime 热加载，不必重启服务）。
+#
+# 约定：
+#   1. SQL 片段里表别名固定为 q（engine 生成的 SQL 是 FROM <table> q）
+#   2. 只写表达式，不要写 SELECT / WHERE / 分号
+#   3. 字段名按 quick_reporting 的真实结构写；换表要同步改
+# ============================================================================
+
+version: 1
+
+dimensions:
+
+  # ---- 行政区划 --------------------------------------------------------
+  - id: district
+    label: 区县
+    sql: >-
+      COALESCE(
+        CASE substring(q.report_code, 11, 2)
+          WHEN '01' THEN '石峰区' WHEN '02' THEN '荷塘区' WHEN '03' THEN '芦淞区'
+          WHEN '04' THEN '天元区' WHEN '05' THEN '醴陵市' WHEN '06' THEN '渌口区'
+          WHEN '07' THEN '攸县'   WHEN '08' THEN '茶陵县' WHEN '09' THEN '炎陵县'
+        END,
+        CASE substring(q.report_code, 9, 2)
+          WHEN 'SF' THEN '石峰区' WHEN 'HT' THEN '荷塘区' WHEN 'LS' THEN '芦淞区'
+          WHEN 'TY' THEN '天元区' WHEN 'LK' THEN '渌口区' WHEN 'LL' THEN '醴陵市'
+          WHEN 'YX' THEN '攸县'   WHEN 'CL' THEN '茶陵县' WHEN 'YL' THEN '炎陵县'
+        END,
+        (regexp_match(q.address, '^(.*?(?:市|县|区))'))[1]
+      )
+    aliases: [区县, 各区县, 各县市区, 每个区县, 每个县区, 各区, 各县, 行政区]
+    generic: true
+
+  - id: township
+    label: 乡镇
+    sql: "q.address"
+    aliases: [乡镇, 各乡镇, 每个乡镇, 各镇, 街道, 每个街道]
+    generic: true
+
+  # ---- 桥梁隐患属性（fields JSON）--------------------------------------
+  - id: hidden_level
+    label: 隐患等级
+    sql: "NULLIF(q.fields->>'hiddenLevel', '')"
+    aliases: [隐患等级, 隐患级别, 风险等级, 危险等级]
+
+  - id: remedy_plan
+    label: 处置方案
+    sql: "NULLIF(q.fields->>'remedyPlan', '')"
+    aliases: [处置方案, 整治方案, 处理方式, 维修方案, 处置方式, 整治措施]
+
+  - id: remedy_progress
+    label: 处置进度
+    sql: "NULLIF(q.fields->>'remedyProgress', '')"
+    aliases: [处置进度, 整治进度, 维修进度]
+
+  - id: build_decade
+    label: 建成年代
+    sql: >-
+      CASE
+        WHEN NULLIF(q.fields->>'buildYear', '') ~ '^\d{4}$'
+        THEN ((q.fields->>'buildYear')::int / 10 * 10)::text || '年代'
+        ELSE '未知'
+      END
+    aliases: [建成年代, 建设年代, 修建年代, 年代分布, 各年代, 年代]
+
+  # ---- 桥梁结构属性（已在派生时并入 fields，无需 join）-------------------
+  - id: structure_type
+    label: 结构类型
+    sql: "NULLIF(q.fields->>'structureType', '')"
+    aliases: [结构类型, 桥型, 桥梁类型, 结构形式]
+
+  - id: material
+    label: 结构材料
+    sql: "NULLIF(q.fields->>'material', '')"
+    aliases: [结构材料, 材质, 材料]
+
+  - id: hidden_degree
+    label: 隐患程度
+    sql: "NULLIF(q.fields->>'hiddenDegree', '')"
+    aliases: [隐患程度, 缺损程度, 病害程度]
+
+  # ---- 状态聚合（把二值口径变成可分组的值）-----------------------------
+  - id: review_state
+    label: 核查状态
+    sql: "CASE WHEN q.review IN (1,2) THEN '已核查' ELSE '未核查' END"
+    aliases: [核查状态, 核查情况]
+
+  - id: anomaly_state
+    label: 异常状态
+    sql: "CASE WHEN q.fields ? 'insarImage' THEN '异常' ELSE '正常' END"
+    aliases: [异常状态, 形变状态]
+
+  - id: problem_state
+    label: 隐患状态
+    sql: >-
+      CASE
+        WHEN COALESCE(CAST(NULLIF(q.fields->>'hiddenLevel', '') AS INTEGER), 0) >= 1
+        THEN '有问题' ELSE '无问题'
+      END
+    aliases: [隐患状态, 问题状态]
+
+# 以下维度依赖 important_target 表，需要先给 fields->>'桥梁编号' 建表达式索引，
+# 否则分组会退化为 1951 次全表扫描。建好索引后取消注释即可启用。
+#
+#  - id: structure_type
+#    label: 结构类型
+#    sql: "NULLIF(q.imp_structure, '')"
+#    aliases: [结构类型, 桥型, 桥梁类型, 结构形式]
+#
+#  - id: material
+#    label: 结构材料
+#    sql: "NULLIF(q.imp_material, '')"
+#    aliases: [结构材料, 材质, 材料]
+#
+#  - id: traffic_system
+#    label: 交通系统桥梁
+#    sql: "NULLIF(q.imp_traffic, '')"
+#    aliases: [交通系统, 公路桥, 铁路桥, 桥梁用途]
+#
+#  - id: abandoned
+#    label: 是否废弃
+#    sql: "NULLIF(q.imp_abandoned, '')"
+#    aliases: [废弃, 是否废弃, 停用]

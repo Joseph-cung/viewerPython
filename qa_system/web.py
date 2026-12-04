@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import socket
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -12,10 +13,40 @@ from urllib.parse import parse_qs, urlparse
 from .app import format_error, open_db_session, open_demo_session
 from .config import Config
 from .db import problem_condition, review_condition
-from .nlp import parse
-from .engine import execute, run_query
+from .engine import execute
 
 PAGE_PATH = Path(__file__).parent / "frontend" / "index.html"
+
+# ---------------------------------------------------------------------------
+# 多轮对话记忆：网页每个请求各自开数据库连接，但上下文要跨请求保留。
+# 按 session_id（前端每次打开页面生成一个）存上一问的口径/实体快照，
+# 30 分钟无活动自动清理，避免内存无限增长。
+# ---------------------------------------------------------------------------
+_CONTEXTS: dict[str, tuple[float, dict[str, Any]]] = {}
+_CONTEXT_TTL = 1800.0
+_CONTEXT_MAX = 200
+
+
+def _get_context(session_id: str) -> dict[str, Any] | None:
+    item = _CONTEXTS.get(session_id)
+    if item is None:
+        return None
+    ts, ctx = item
+    if time.time() - ts > _CONTEXT_TTL:
+        _CONTEXTS.pop(session_id, None)
+        return None
+    return ctx
+
+
+def _set_context(session_id: str, ctx: dict[str, Any] | None) -> None:
+    if not ctx:
+        _CONTEXTS.pop(session_id, None)
+        return
+    if len(_CONTEXTS) >= _CONTEXT_MAX:
+        # 挤掉最早过期的会话
+        oldest = min(_CONTEXTS, key=lambda k: _CONTEXTS[k][0])
+        _CONTEXTS.pop(oldest, None)
+    _CONTEXTS[session_id] = (time.time(), ctx)
 
 
 def collect_stats(cfg: Config, source: str) -> dict[str, Any]:
@@ -109,17 +140,25 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("问题不能为空")
             session = open_demo_session(self.cfg) if source == "demo" else open_db_session(self.cfg)
             try:
-                plan = parse(question, session.cfg, session.roles, session.index)
-                result = run_query(session.conn, plan, session.cfg, session.roles, dialect=session.dialect)
-                data = {
-                    "answer": result["answer"],
-                    "sql": result["sql"],
-                    "params": result["params"],
-                    "plan": result["plan"],
+                # 必须走 Session.resolve：它包含大模型兜底、多轮承接与「（大模型理解：…）」标记。
+                # 之前这里直接调 parse + run_query，导致网页端完全绕过了兜底逻辑。
+                session_id = str(payload.get("session_id") or "default")
+                data = session.resolve(question, context=_get_context(session_id))
+                _set_context(session_id, data.get("context"))
+                payload_out = {
+                    "answer": data["answer"],
+                    "sql": data["sql"],
+                    "params": data["params"],
+                    "plan": data["plan"],
+                    "model_used": data["model_used"],
+                    "model_attempted": data["model_attempted"],
+                    "model_elapsed": data["model_elapsed"],
+                    "route": data["route"],
+                    "elapsed": data["elapsed"],
                 }
             finally:
                 session.close()
-            self._send(200, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+            self._send(200, json.dumps(payload_out, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
         except Exception as exc:
             data = {"error": format_error(exc)}
             self._send(200, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")

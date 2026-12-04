@@ -54,6 +54,8 @@ class Roles:
     problem_expr: str | None = None
     review_column: str | None = None
     coordinate_column: str | None = None
+    # 坐标列是 PostGIS geometry（要用 ST_AsText）还是普通文本（直接取值）
+    coordinate_is_geometry: bool = False
     anomaly_expr: str | None = None
     region_column: str | None = None
     city_column: str | None = None
@@ -79,12 +81,19 @@ class Roles:
 
 
 def connect(cfg: Config):
-    """建立 PostgreSQL 连接；未安装驱动时给出明确提示。"""
+    """建立 PostgreSQL 连接；未安装驱动时给出明确提示。
+
+    本系统只做读查询，连接设为 autocommit：
+    避免一条语句失败后整个连接进入 aborted 状态，让后续查询全部报
+    "current transaction is aborted"。
+    """
     if psycopg2 is None:
         raise RuntimeError(
             "缺少 psycopg2，请先执行: python -m pip install psycopg2-binary"
         )
-    return psycopg2.connect(**cfg.dsn)
+    conn = psycopg2.connect(**cfg.dsn)
+    conn.autocommit = True
+    return conn
 
 
 def _split_table(table: str) -> tuple[str, str]:
@@ -268,6 +277,12 @@ def detect_roles(columns: Sequence[ColumnInfo], cfg: Config) -> Roles:
     roles.time_column = time_col
     roles.json_column = json_col
 
+    # 坐标列类型决定详情里用 ST_AsText 还是直接取值：
+    # 真实库是 PostGIS geometry，派生库/演示库是文本
+    if coord_col and coord_col in by_name:
+        dtype = by_name[coord_col].data_type.lower()
+        roles.coordinate_is_geometry = "geometry" in dtype or "geography" in dtype
+
     # NCQL 农桥核查：隐患等级在 JSON 的 hiddenLevel 里，普通列 status/level 全为常量或空
     if json_col and "insarImage" in json_keys and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", json_col):
         roles.anomaly_expr = f"({json_col} ? 'insarImage')"
@@ -425,6 +440,7 @@ def build_index(
 
     names = values_of(roles.name_column)
     managers: list[str] = []
+    remedy_plans: list[str] = []
     if roles.json_column and roles.json_column in positions:
         pos = positions[roles.json_column]
         for row in rows:
@@ -443,6 +459,10 @@ def build_index(
             manager = obj.get("managerName")
             if manager and str(manager) not in managers and len(managers) < 5000:
                 managers.append(str(manager))
+            # 处置方案的真实取值，用于约束模型输出，避免它编出「马上修」这类值
+            remedy = obj.get("remedyPlan")
+            if remedy and str(remedy) not in remedy_plans and len(remedy_plans) < 50:
+                remedy_plans.append(str(remedy))
 
     index = {
         "project_code": cfg.project_code,
@@ -451,6 +471,7 @@ def build_index(
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "names": names,
         "managers": managers,
+        "remedy_plans": remedy_plans,
         "codes": values_of(roles.code_column),
         "regions": values_of(roles.region_column),
         "cities": cities,

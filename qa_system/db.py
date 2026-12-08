@@ -291,6 +291,13 @@ def detect_roles(columns: Sequence[ColumnInfo], cfg: Config) -> Roles:
         level_expr = f"CAST(NULLIF({json_col} ->> 'hiddenLevel', '') AS INTEGER)"
         roles.problem_expr = f"COALESCE({level_expr} >= {cfg.problem_min_level}, FALSE)"
         roles.problem_type = "expr"
+    elif not cfg.problem_column and json_col and "hiddenDegree" in json_keys:
+        # 真实 NCQL 库没有 hiddenLevel，隐患只体现在 hiddenDegree（无/轻微缺损/中等缺损/严重缺损）。
+        # 「有/无问题」按 hiddenDegree 是否为「无」判定；此前 fallback 到全空的 status 列，
+        # 导致「没有隐患的桥梁」等于不过滤（返回全部），与「隐患程度=无」答案不一致。
+        deg_expr = f"COALESCE({json_col} ->> 'hiddenDegree', '')"
+        roles.problem_expr = f"{deg_expr} NOT IN ('无', '')"
+        roles.problem_type = "expr"
     else:
         roles.problem_column = problem_col
         if problem_col and problem_col in by_name:

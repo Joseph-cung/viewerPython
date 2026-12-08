@@ -35,7 +35,7 @@ profiles:
   vllm-intranet:
     provider: openai                    # OpenAI 兼容协议
     base_url: http://192.168.1.239:4000 # 带不带 /v1 都可以，程序会自动补全
-    model: qwen3.8-27b
+    model: qwen4-35b-a3b
     api_key: ""
     timeout: 60                         # 27B 且长 prompt，慢一些，给足
     temperature: 0                      # 抽取任务必须为 0

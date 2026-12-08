@@ -26,6 +26,8 @@ class QueryPlan:
     review: bool | None = None    # True=已核查, False=未核查, None=不限制
     anomaly: bool | None = None   # True=有 InSAR 异常, False=无异常, None=不限制
     manager: str | None = None    # 管护联络人 / 负责人（来自 important_target）
+    phone: str | None = None      # 手机号反查：以号码找管护联络人
+    abandoned: bool | None = None  # 是否废弃（important_target 的「是否废弃」）
     filters: list[Filter] = field(default_factory=list)
     group_by: str | None = None     # 语义层维度 ID（district / hidden_level ...）
     group_label: str = ""           # 维度中文名，仅用于回答文案
@@ -77,6 +79,10 @@ class QueryPlan:
                 bits.append("只看有问题的桥梁")
             elif self.problem == "normal":
                 bits.append("只看无问题的桥梁")
+            if self.abandoned is True:
+                bits.append("只看已废弃桥梁")
+            elif self.abandoned is False:
+                bits.append("只看在用桥梁")
         if self.manager:
             bits.append(f"管理人员={self.manager}")
         bits.extend(f.label for f in self.filters)
@@ -103,8 +109,8 @@ CONCEPT_EXPLAIN_REPLY = (
     "这几个口径不一样：\n"
     "· 异常/不正常：fields 里有 insarImage（InSAR 形变异常），当前 1637 座。\n"
     "· 正常/无异常：没有 insarImage，当前 314 座。\n"
-    "· 有问题/隐患：hiddenLevel ≥ 1，当前 14 座。\n"
-    "· 没有问题/无隐患：hiddenLevel < 1，当前 1937 座。\n"
+    "· 有问题/隐患：隐患程度不是「无」（轻微/中等/严重缺损），当前 1637 座。\n"
+    "· 没有问题/无隐患：隐患程度=无，当前 314 座。\n"
     "· 未核查：review 不在 1/2 中，当前 0 座；已核查 1951 座。"
 )
 NEED_BRIDGE_REPLY = "请告诉我是哪座桥，例如“鸭婆桥的经纬度是多少”“马市杰桥的坐标”。"
@@ -128,13 +134,16 @@ IDENTITY_REPLY = (
 DOMAIN_KEYWORDS = (
     "桥", "ncql", "quick_reporting", "核查", "隐患", "病害", "危险", "险情",
     "处置", "加固", "拆除", "重建", "上报", "报表", "项目", "记录", "数据",
-    "台账", "清单", "位置", "坐标", "经纬度",
+    "台账", "清单", "位置", "坐标", "经纬度", "导航", "带我去",
 )
 
 _COUNT_RE = re.compile(r"多少|几座|几条|几个|数量|总数|个数|count|共计|合计", re.I)
 _GROUP_RE = re.compile(
     r"分组|分布|各区县|各乡镇|各地区|各市|各县|每个区县|每个乡镇|各年代|年代分布|年代|"
-    r"按.{0,8}(统计|分组|分布)"
+    r"各个区县|各个乡镇|每个区|每个县|每个地区|"
+    r"按.{0,8}(统计|分组|分布)|"
+    # 追问式分组：「（这些桥）分别属于哪个乡镇」「分布在哪些区县」——主语靠承接
+    r"属于哪个|属于哪些|分布在哪些|分布在哪个|分别在哪个|分别在哪些|都在哪个|都在哪些"
 )
 # TopN 排行：「问题最多的5个乡镇」本质是分组统计后取前几条
 _TOPN_RE = re.compile(r"(?:最多|最少|最高|最低)的?\s*(\d+)\s*个")
@@ -144,7 +153,7 @@ _NORMAL_PROBLEM_RE = re.compile(r"没问题|没有问题|无问题|无隐患|没
 _REVIEW_DONE_RE = re.compile(r"已核查|已审核|已复核|核查过|审核过|复核过|完成核查|完成审核|核查完成")
 _REVIEW_NOT_RE = re.compile(r"未核查|没核查|没有核查|尚未核查|待核查|待审核|未审核|没审核|未复核|没复核|未核查过|未进行核查")
 _ANOMALY_RE = re.compile(r"异常|不正常|形变|沉降|insar|遥感|疑似|形变点", re.I)
-_PROBLEM_RE = re.compile(r"问题|隐患|病害|危险|不合格|风险|故障|损毁|缺陷|险情")
+_PROBLEM_RE = re.compile(r"问题|隐患|病害|危险|不合格|风险|故障|损毁|缺陷|险情|需要修复|待修复|需要整治|待整治")
 _DETAIL_RE = re.compile(r"详情|详细信息|具体情况|基本情况|有什么问题|有何问题|有什么隐患|有什么病害|怎么样|吗$|呢$")
 _ATTRIBUTE_RE = re.compile(
     r"经纬度|坐标|在哪|位置|地址|建成年代|隐患等级|处置方案|处置进度|结构类型|材料|桥梁类型|照片|状态|信息|"
@@ -184,8 +193,37 @@ _CONCEPT_EXPLAIN_RE = re.compile(r"((?:问题|隐患).{0,10}(?:异常)|(?:异常
 _HIDDEN_LEVEL_RE = re.compile(r"隐患等级\s*(?:为|是|等于|=)?\s*(\d+)")
 _REMEDY_PLAN_RE = re.compile(r"处置方案\s*(?:是|为|等于)?\s*([^的，,。]{2,12})")
 _REMEDY_VALUE_RE = re.compile(r"(拆除重建|加固|维修|封闭|限载|重建)(?:的)?(?:桥|桥梁|数量|有多少|几座)")
-_BUILD_YEAR_RE = re.compile(r"(?:建成年代|建成年份|建于)\s*(\d{4})|(\d{4})年建成")
+_BUILD_YEAR_RE = re.compile(r"(?:建成年代|建成年份|建设年份|建于)\s*(?:为|是|等于|=)?\s*(\d{4})|(\d{4})年建成")
 _CREATED_YEAR_RE = re.compile(r"(20\d{2})年(?!建成|建成年|建设)")
+# 属性值过滤：结构材料 / 结构类型 / 隐患程度。值域来自库内真实数据（白名单，防自由文本入 SQL）。
+# 「隐患程度为无」「结构材料是砖石」「结构类型为拱桥」这类问法必须走属性过滤，
+# 不能落进桥名模糊匹配——否则「砖石」会编辑距离匹配到某座真桥，答非所问。
+_ATTR_VALUE_RE = re.compile(
+    r"(结构材料|材质|材料|结构类型|桥型|桥梁类型|结构形式|隐患程度|缺损程度|病害程度)"
+    r"\s*(?:为|是|等于|=|:|：)?\s*"
+    r"(砖石|竹木|钢材|钢筋混凝土|混合|拱桥|梁桥|其他|无)"
+)
+# 值前置写法：「砖石结构的桥梁」
+_MATERIAL_PREFIX_RE = re.compile(r"(砖石|竹木|钢材|钢筋混凝土|混合)结构")
+_ATTR_KEY_MAP = {
+    "结构材料": "material", "材质": "material", "材料": "material",
+    "结构类型": "structureType", "桥型": "structureType",
+    "桥梁类型": "structureType", "结构形式": "structureType",
+    "隐患程度": "hiddenDegree", "缺损程度": "hiddenDegree", "病害程度": "hiddenDegree",
+}
+# 坐标定位：「纬度为27.777488是那个桥梁」。坐标在 important_target（十进制度文本），
+# 按编号子查询反查桥梁；放入过滤器列表，走普通 list 输出。
+_COORD_RE = re.compile(r"(纬度|经度)\s*(?:为|是|等于|=|:|：)?\s*(\d{1,3}\.\d{3,})")
+# 手机号反查：「手机号13975308115的是谁的」「13975308115是哪个人的电话」。
+# 联系电话是库内业务数据（important_target），必须查库回答，不能落进自由问答。
+_PHONE_RE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
+_PHONE_OWNER_TRIGGER_RE = re.compile(r"谁|归属|哪个人|什么人|联系人是")
+# 导航意图：「导航到XX桥」「带我去XX桥」「XX桥怎么去」。必须锁到具体桥才有意义
+_NAV_RE = re.compile(r"导航|带我去|带我到|怎么去|怎么走|路线怎么")
+# 废弃/在用口径：important_target 的「是否废弃」。先查在用词（「未废弃」含「废弃」，
+# 顺序反了会把「未废弃」判成废弃）
+_ABANDONED_NO_RE = re.compile(r"在用|使用中|未废弃|未弃用|未停用|通行中|仍?在使用")
+_ABANDONED_YES_RE = re.compile(r"废弃|弃用|停用|报废")
 _VAGUE_ACTION_RE = re.compile(r"统计|查询|查一下|查查|看一下|找一下")
 
 # 像地名但索引里没有，说明用户问了个不存在的地方。
@@ -363,12 +401,18 @@ def _extract_contact_person(q: str, index: dict[str, Any] | None) -> str | None:
 
 # 像指代/省略的问句：代词、「呢」结尾的短句、翻页/继续、追问名单
 _FOLLOWUP_RE = re.compile(
-    r"(?:它|它们|他|她|这座|该桥|此桥|这条|上面|刚才|之前|同一个|这些|那些)"
+    # 「它」后不接「他/外」：避免「其他」「其它」误触发承接
+    r"(?:它(?!他|外)|他|她|这座|该桥|此桥|这条|上面|刚才|之前|同一个)"
+    # 这些/那些必须独立出现（句首或标点后）：「有那些」是「有哪些」的错字，不是指代
+    r"|(?:^|[\s，。、?？])(?:这些|那些)"
     r"|(?:还有吗|还有哪些|还有没有|继续|下一页|再列)"
     r"|^那.{1,12}呢[?？]?$"
     r"|^.{1,12}呢[?？]?$"
     r"|^分别[\u4e00-\u9fff]{0,10}$"
     r"|^(?:叫什么|叫啥|什么名字|名字是什么|都有哪些|有哪些|名单|列表|明细)$"
+    r"|^(?:显示全部|全部显示|列出全部|全部列出|全都要看)$"
+    r"|^(?:废弃|弃用|停用|在用|使用中|未废弃)的?$"
+    r"|属于哪个|属于哪些|分布在哪些|分布在哪个|分别在哪个|分别在哪些|都在哪个|都在哪些"
 )
 # 追问名单/名字：要求把上一问统计出来的结果列成清单（数量 → 名字）
 _NAMES_TAIL_RE = re.compile(r"分别|叫什么|叫啥|什么名字|名字|有哪些|名单|列表|明细|列举|列出来|列一下")
@@ -377,15 +421,20 @@ _FOLLOWUP_BLACKLIST_RE = re.compile(r"天气|几点|几号|日期|新闻|股票|
 # 判断「本句除实体外没有新增语义」时要剥掉的词
 _FOLLOWUP_STRIP_RE = re.compile(
     r"那|这|再|还有吗|还有哪些|还有没有|继续|下一页|它|它们|他|她|这座桥|该桥|此桥|"
-    r"上面|刚才|之前|同一个|呢[?？]?|[?？]"
+    r"上面|刚才|之前|同一个|呢[?？]?|[?？]|显示全部|全部显示|列出全部|全部列出|全都要看"
 )
+# 「显示全部」：承接上一问口径/实体后放开展示上限（保留 2000 安全上限防全表拉爆）
+_SHOW_ALL_RE = re.compile(r"显示全部|全部显示|列出全部|全部列出|全都要看")
 # 残句里出现这些词说明本句自己带统计意图，不能沿用上一问的口径
 # （「那醴陵市有多少座桥」问的是总数，不是异常数）
 _METRIC_INHERIT_BLOCK_RE = re.compile(
     r"多少|几座|几条|几个|数量|总数|统计|分布|占比|比例|有哪些|清单|排名|排行|情况"
 )
 # 残句里出现口径词说明本句自己带口径，同样不沿用
-_METRIC_INHERIT_GUARDS = (_PROBLEM_RE, _ANOMALY_RE, _REVIEW_DONE_RE, _REVIEW_NOT_RE)
+_METRIC_INHERIT_GUARDS = (
+    _PROBLEM_RE, _ANOMALY_RE, _REVIEW_DONE_RE, _REVIEW_NOT_RE,
+    _ATTR_VALUE_RE, _MATERIAL_PREFIX_RE, _BUILD_YEAR_RE, _CREATED_YEAR_RE, _COORD_RE,
+)
 
 # 能作为上下文承接的实体筛选标签
 _ENTITY_FILTER_LABELS = ("桥梁名称", "桥梁编号", "区域=", "地区=", "城市=", "乡镇含")
@@ -408,6 +457,7 @@ def snapshot(plan: QueryPlan) -> dict[str, Any] | None:
         "review": plan.review,
         "anomaly": plan.anomaly,
         "manager": plan.manager,
+        "abandoned": plan.abandoned,
         "group_by": plan.group_by,
         "group_label": plan.group_label,
         # 已知必空的地名占位（1 = 0）不该被继承
@@ -429,6 +479,7 @@ def _apply_context(plan: QueryPlan, ctx: dict[str, Any], q: str) -> QueryPlan | 
         or ctx.get("anomaly") is not None
         or ctx.get("review") is not None
         or bool(ctx.get("manager"))
+        or ctx.get("abandoned") is not None
     )
     has_ctx_entity = bool(ctx.get("filters"))
     if not has_ctx_metric and not has_ctx_entity:
@@ -457,15 +508,18 @@ def _apply_context(plan: QueryPlan, ctx: dict[str, Any], q: str) -> QueryPlan | 
         and plan.problem is None
         and plan.anomaly is None
         and plan.review is None
+        and plan.abandoned is None
         and not _METRIC_INHERIT_BLOCK_RE.search(residual)
         and not any(rx.search(residual) for rx in _METRIC_INHERIT_GUARDS)
     ):
         plan.problem = ctx.get("problem")
         plan.anomaly = ctx.get("anomaly")
         plan.review = ctx.get("review")
+        plan.abandoned = ctx.get("abandoned")
         changed = True
 
-    if not has_new_entity and has_ctx_entity:
+    own_conditions = bool(plan.filters) or bool(plan.manager)
+    if not has_new_entity and has_ctx_entity and not own_conditions:
         existing = {f.label for f in plan.filters}
         plan.filters.extend(f for f in ctx["filters"] if f.label not in existing)
         # 「那管理人员呢」这类问法原本因缺桥名被反问，承接后就能直接查
@@ -493,8 +547,56 @@ def _apply_context(plan: QueryPlan, ctx: dict[str, Any], q: str) -> QueryPlan | 
 
     if not changed:
         return None
+    if _SHOW_ALL_RE.search(q):
+        plan.limit = 2000
     plan.notes.append("已结合上一问的口径与实体")
     return plan
+
+
+# 追问式分组句式：问的是「哪个/哪些乡镇」，不是在报一个具体地名，
+# 地名探测必须跳过，否则「分别属于哪个乡镇」会被当成未知地名
+_GROUP_ASK_RE = re.compile(r"属于哪个|属于哪些|分布在哪些|分布在哪个|分别在哪个|分别在哪些|都在哪个|都在哪些")
+_ORDINAL_RE = re.compile(r"第([零一二三四五六七八九十百\d]+)\s*[个座]\s*桥?")
+_CN_DIGITS = {"零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+
+
+def _cn_to_int(s: str) -> int:
+    """中文数字转整数（支持 十/百 组合，如 十二=12、一百零三=103）。"""
+    if s.isdigit():
+        return int(s)
+    total, num = 0, 0
+    for ch in s:
+        if ch == "十":
+            total += (num or 1) * 10
+            num = 0
+        elif ch == "百":
+            total += (num or 1) * 100
+            num = 0
+        else:
+            num = num * 10 + _CN_DIGITS.get(ch, 0)
+    return total + num
+
+
+def ordinal_nav(question: str, names: list[str] | None) -> tuple[int, Any]:
+    """「导航到第3个桥」→ 用最近列表的第 N 个桥名替换序数。
+
+    返回 (0, None) 不涉及序数导航；(1, 新问题) 已替换可正常解析；
+    (2, N) 有序数但无法承接（没有列表 / 超出范围），由调用方给引导话术。
+    """
+    if not _NAV_RE.search(question):
+        return 0, None
+    m = _ORDINAL_RE.search(question)
+    if not m:
+        return 0, None
+    n = _cn_to_int(m.group(1))
+    if names and 1 <= n <= len(names):
+        return 1, question[: m.start()] + names[n - 1] + question[m.end():]
+    return 2, n
+
+
+def is_related(q: str, index: dict[str, Any] | None) -> bool:
+    """公开包装：供 app 层判断范围外语句是否值得送模型做意图识别。"""
+    return _is_related(q, index)
 
 
 def _is_related(q: str, index: dict[str, Any] | None) -> bool:
@@ -503,6 +605,10 @@ def _is_related(q: str, index: dict[str, Any] | None) -> bool:
     if _CONCEPT_EXPLAIN_RE.search(q):
         return True
     if any(keyword in q for keyword in DOMAIN_KEYWORDS):
+        return True
+    # 追问式分组（「分别属于哪个乡镇」「分布在哪些区县」）没有主语，但
+    # 主语靠承接上一问补齐，属于本项目的问题，不能被范围守卫拦成范围外
+    if _GROUP_RE.search(q) and semantics.detect_all(q):
         return True
     if _DOMAIN_STATUS_METRIC_RE.search(q) or _DOMAIN_METRIC_STATUS_RE.search(q):
         return True
@@ -550,6 +656,14 @@ def _parse_rules(
         plan.intent = "read_only"
         return plan
 
+    # 手机号反查管护联络人：号码是库里管护联络人的联系方式，
+    # 问「是谁」必须查库回答，不能被范围守卫当成无关问题丢给自由问答
+    m = _PHONE_RE.search(q)
+    if m and _PHONE_OWNER_TRIGGER_RE.search(q):
+        plan.intent = "phone_owner"
+        plan.phone = m.group(0)
+        return plan
+
     # 联系方式问法：管护联络人/电话是库里的业务数据，直接查库；
     # 放在范围守卫之前，因为问句里没有“桥”字，守卫会把它们误判成范围外
     contact_name = _extract_contact_person(q, index)
@@ -577,7 +691,9 @@ def _parse_rules(
         return plan
 
     # 1) 意图
-    if _COUNT_RE.search(q) and not _GROUP_RE.search(q):
+    if _NAV_RE.search(q):
+        plan.intent = "navigation"
+    elif _COUNT_RE.search(q) and not _GROUP_RE.search(q):
         plan.intent = "count"
     elif _GROUP_RE.search(q):
         plan.intent = "group"
@@ -625,16 +741,65 @@ def _parse_rules(
             plan.review = None
             plan.intent = "list"
 
+    # 废弃/在用过滤：important_target 的「是否废弃」
+    if _ABANDONED_NO_RE.search(q):
+        plan.abandoned = False
+    elif _ABANDONED_YES_RE.search(q):
+        plan.abandoned = True
+
+    # 属性值过滤（结构材料/结构类型/隐患程度）与坐标定位：
+    # 必须在桥名匹配之前——「拱桥」本身是一座真桥的名称、「砖石」会被模糊匹配
+    # 到别的桥，属性语义优先于实体匹配。
+    json_col = roles.json_column
+    json_ok = bool(json_col and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", json_col))
+    attr_val = None
+    m = _ATTR_VALUE_RE.search(q)
+    if m:
+        attr_val = (_ATTR_KEY_MAP[m.group(1)], m.group(2), m.group(1))
+    else:
+        m = _MATERIAL_PREFIX_RE.search(q)
+        if m:
+            attr_val = ("material", m.group(1), "结构材料")
+    if attr_val and json_ok:
+        key, val, dim_label = attr_val
+        plan.filters.append(Filter(f"({json_col} ->> '{key}') = %s", (val,), f"{dim_label}={val}"))
+        # 用户已用字段值表达了口径，隐含的「隐患」字样不能再叠加 hiddenLevel 口径
+        if key == "hiddenDegree":
+            plan.problem = None
+            plan.anomaly = None
+            plan.review = None
+        if plan.intent in {"count", "list"}:
+            plan.intent = "list"
+
+    coord_val = None
+    m = _COORD_RE.search(q)
+    if m and cfg.important_table and roles.json_column and json_ok:
+        coord_val = (m.group(1), m.group(2))
+        coord_field = "纬度" if m.group(1) == "纬度" else "经度"
+        val = m.group(2)
+        plan.filters.append(Filter(
+            f"({json_col} ->> 'bridgeCode') IN (SELECT i.fields ->> '桥梁编号' "
+            f"FROM {cfg.important_table} i WHERE i.{cfg.project_column} = %s "
+            f"AND ((i.fields ->> '{coord_field}') = %s OR (i.fields ->> '{coord_field}') LIKE %s))",
+            (cfg.project_code, val, f"{val}%"),
+            f"{coord_field}={val}",
+        ))
+        if plan.intent in {"count", "list"}:
+            plan.intent = "list"
+
     # 3) 实体匹配：桥梁名 / 编号 / 区域 / 城市（只从训练索引中取，避免自由文本入 SQL）
     idx = index or {}
     name = _longest_match(q, idx.get("names", []))
     code = _longest_match(q, idx.get("codes", []))
+    if attr_val or coord_val:
+        name = None  # 属性/坐标过滤优先，禁止同名桥干扰（如桥名就叫「拱桥」）
     # 容忍错别字：鸭颇桥 -> 鸭婆桥。但“查一下桥”“最近10座”这类不能误匹配到桥名
     if (
         not name and not code and "桥" in q
         and plan.intent not in {"count", "group"}
         and not _GENERIC_BRIDGE_QUERY_RE.fullmatch(q)
         and not re.search(r"\d", q)
+        and not attr_val and not coord_val
     ):
         name = _fuzzy_match(q, idx.get("names", []))
         if name:
@@ -644,7 +809,10 @@ def _parse_rules(
 
     # 地名看着像「XX县 / XX镇」，但索引里查不到：直接说明，别退化成查全库。
     # 只在没有任何其他实体时才判断，避免「火星县有问题的鸭婆桥」被误拦。
-    if not region and not city and not name and not code and not plan.manager:
+    if (
+        not region and not city and not name and not code and not plan.manager
+        and not _GROUP_ASK_RE.search(q)
+    ):
         unknown = _unknown_place(q, idx)
         if unknown:
             plan.empty_hint = f"没有找到「{unknown}」这个区县或乡镇，请确认地名是否正确。"
@@ -694,6 +862,12 @@ def _parse_rules(
     # 不要退化成「返回前 50 座详情」
     if plan.intent == "detail" and not (name or code) and not manager_name:
         plan.intent = "need_bridge"
+        return plan
+
+    # 导航必须有具体目标桥：「带我去导航」这类没说桥名的先反问
+    if plan.intent == "navigation" and not (name or code):
+        plan.intent = "need_bridge"
+        plan.empty_hint = "请告诉我要导航到哪座桥，例如“导航到鸭婆桥”。"
         return plan
 
     # 问某座桥的经纬度/位置等属性时，即使出现“是多少”也按详情查询

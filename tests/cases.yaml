@@ -213,6 +213,67 @@ parse:
   - q: 把这些桥梁记录清空
     intent: read_only
 
+  # ---- 属性值过滤 / 坐标定位 ------------------------------------------
+  # 「拱桥」「砖石」同时是真实桥名的子串，属性过滤必须优先于桥名匹配
+  - q: 结构材料是砖石的桥梁有哪些
+    intent: list
+    filters_contain: ["结构材料=砖石"]
+
+  - q: 砖石结构的桥梁有哪些
+    intent: list
+    filters_contain: ["结构材料=砖石"]
+
+  - q: 结构类型为拱桥的有哪些
+    intent: list
+    filters_contain: ["结构类型=拱桥"]
+
+  - q: 隐患程度为无的桥梁有那些
+    intent: list
+    filters_contain: ["隐患程度=无"]
+    problem: null
+
+  - q: 建设年份是2014年的桥梁有那些
+    intent: list
+    filters_contain: ["建成年代=2014"]
+
+  - q: 纬度为27.777488是那个桥梁
+    intent: list
+    filters_contain: ["纬度=27.777488"]
+
+  # 废弃/在用口径（important_target 的「是否废弃」）
+  - q: 一共有多少座废弃桥梁
+    intent: count
+    abandoned: true
+    sql_has: ["是否废弃"]
+
+  - q: 在用的桥梁有多少座
+    intent: count
+    abandoned: false
+
+  - q: 废弃的桥梁有哪些
+    intent: list
+    abandoned: true
+
+  # 追问承接：「废弃的」沿用上一问口径，转列表
+  - q: 废弃的
+    intent: count
+    context_of: 一共有多少座废弃桥梁
+    abandoned: true
+
+  - q: 手机号13975308115的是谁的
+    intent: phone_owner
+    phone: "13975308115"
+
+  - q: 13975308115是哪个人的电话
+    intent: phone_owner
+    phone: "13975308115"
+
+  # 「各个区县」变体要命中分组，且本句自带口径不继承上一问
+  - q: 各个区县都有多少有问题的桥梁
+    intent: group
+    group_by: district
+    problem: problem
+
   # ---- 智能体能力：多轮上下文承接 --------------------------------------
   # 「那醴陵市呢」= 沿用上一问的口径（异常），换成醴陵市
   - q: 那醴陵市呢
@@ -252,6 +313,43 @@ parse:
     context_of: 石峰区异常的桥梁有多少个
     anomaly: true
     filters_contain: ["地区=石峰区"]
+
+  # 「显示全部」= 承接上一问口径并放开 50 条展示上限（安全上限 2000）
+  - q: 显示全部
+    intent: list
+    context_of: 隐患程度为无的桥梁有那些
+    filters_contain: ["隐患程度=无"]
+    limit: 2000
+
+  # 没有上一问时「显示全部」无从承接，明确范围外
+  # 导航意图：锁桥 + navigation，无桥名反问
+  - q: 导航到鸭婆桥
+    intent: navigation
+    filters_contain: ["桥梁名称"]
+
+  # 追问式分组：省略主语，承接上一问条件后按乡镇/区县分组（交集）
+  - q: 分别属于哪个乡镇
+    intent: group
+    context_of: 石峰区异常的桥梁有多少个
+    anomaly: true
+    filters_contain: ["地区=石峰区"]
+
+  # 带主语的问法不受影响：鸭婆桥属于哪个乡镇 → 单桥分组（1 组）
+  - q: 鸭婆桥属于哪个乡镇
+    intent: group
+    filters_contain: ["桥梁名称"]
+
+  # 「需要修复」= 有问题口径（智能引导推荐的问法）
+  - q: 醴陵市需要修复的桥梁有多少座
+    intent: count
+    problem: problem
+    filters_contain: ["地区=醴陵市"]
+
+  - q: 带我去导航
+    intent: need_bridge
+
+  - q: 显示全部
+    intent: out_of_scope
 
 answer:
 

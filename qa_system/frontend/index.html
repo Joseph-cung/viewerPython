@@ -115,7 +115,34 @@
   .route.clarify { color: #b45309; background: #fffbeb; }
   .route.out_of_scope { color: #64748b; background: #f8fafc; }
   .route.read_only { color: #b91c1c; background: #fef2f2; }
-  details.sql { margin-top: 9px; font-size: 11.5px; color: var(--muted); }
+  details.suggest-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.suggest-chip {
+  padding: 6px 12px;
+  border: 1px solid #1677ff;
+  border-radius: 14px;
+  background: transparent;
+  color: #1677ff;
+  font-size: 13px;
+  cursor: pointer;
+}
+.suggest-chip:active { background: rgba(22,119,255,.12); }
+.nav-btn {
+  margin-top: 8px;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 8px;
+  background: #1677ff;
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
+}
+.nav-btn:active { opacity: 0.85; }
+.sql { margin-top: 9px; font-size: 11.5px; color: var(--muted); }
   details.sql summary { cursor: pointer; color: var(--accent); }
   details.sql pre {
     background: #f8fafc; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px;
@@ -249,6 +276,35 @@ function addMessage(role, text, extra) {
   bubble.className = 'bubble';
   bubble.textContent = text;
 
+  if (extra && extra.navigation) {
+    const nav = extra.navigation;
+    const navBtn = document.createElement('button');
+    navBtn.className = 'nav-btn';
+    navBtn.textContent = '🧭 导航到 ' + nav.name;
+    // 腾讯地图 URI：直接出驾车路线规划页（起点取当前定位），页内可跳转地图 App
+    const params = [
+      'type=drive',
+      'to=' + encodeURIComponent(nav.name),
+      'tocoord=' + nav.lat + ',' + nav.lng,
+      'policy=0'
+    ];
+    if (nav.addr && nav.addr !== '-') params.push('addr=' + encodeURIComponent(nav.addr));
+    params.push('referer=ncql-bridge');
+    navBtn.onclick = () => window.open('https://apis.map.qq.com/uri/v1/routeplan?' + params.join('&'), '_blank');
+    bubble.append(navBtn);
+  }
+  if (extra && extra.suggestions && extra.suggestions.length) {
+    const bar = document.createElement('div');
+    bar.className = 'suggest-bar';
+    extra.suggestions.forEach(s => {
+      const chip = document.createElement('button');
+      chip.className = 'suggest-chip';
+      chip.textContent = '💡 ' + s;
+      chip.onclick = () => ask(s);
+      bar.append(chip);
+    });
+    bubble.append(bar);
+  }
   if (extra && extra.sql) {
     const d = document.createElement('details');
     d.className = 'sql';

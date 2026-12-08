@@ -65,6 +65,24 @@ def _manager_condition(cfg: Config, roles: Roles, manager: str) -> tuple[str, li
     return condition, [cfg.project_code, manager, manager]
 
 
+def _abandoned_condition(cfg: Config, roles: Roles, abandoned: bool) -> tuple[str, list[Any]]:
+    """废弃/在用筛选：important_target 的「是否废弃」字段，独立子查询不依赖 join。
+
+    库里多数要素没有登记该字段，未登记一律按「在用」处理：
+    废弃 = 编号出现在「是否废弃=是」名单里；在用 = 不在其中。
+    """
+    if not cfg.important_table or not roles.json_column:
+        return "", []
+    code_expr = f"(q.{roles.json_column} ->> '{_json_code_key(cfg)}')"
+    sub = (
+        f"SELECT i.fields ->> '{IMPORTANT_CODE_KEY}' FROM {cfg.important_table} i "
+        f"WHERE i.{cfg.project_column} = %s "
+        f"AND i.fields ->> '是否废弃' = '是'"
+    )
+    condition = f"({code_expr} IN ({sub}))" if abandoned else f"({code_expr} NOT IN ({sub}))"
+    return condition, [cfg.project_code]
+
+
 def _base_conditions(plan: QueryPlan, cfg: Config, roles: Roles) -> tuple[list[str], list[Any]]:
     """实体与属性筛选（管理人员 / 桥名 / 区域 / 隐患等级 / 年份…），不含业务口径。"""
     where = [f"q.{cfg.project_column} = %s"]
@@ -72,6 +90,12 @@ def _base_conditions(plan: QueryPlan, cfg: Config, roles: Roles) -> tuple[list[s
 
     if plan.manager:
         condition, extra = _manager_condition(cfg, roles, plan.manager)
+        if condition:
+            where.append(f"({condition})")
+            params.extend(extra)
+
+    if plan.abandoned is not None:
+        condition, extra = _abandoned_condition(cfg, roles, plan.abandoned)
         if condition:
             where.append(f"({condition})")
             params.extend(extra)
@@ -206,6 +230,20 @@ def build_query(
     )
     join_sql, join_params = _important_join(cfg, roles)
 
+    if plan.intent == "phone_owner":
+        # 手机号反查：按 important_target 的「联络电话」找管护联络人及其桥梁
+        if dialect != "postgres" or not join_sql or not roles.name_expr:
+            plan.intent = "list"
+        else:
+            sql = (
+                f"SELECT {roles.name_expr} AS bridge_name, {roles.code_expr} AS bridge_code, "
+                f"imp.imp_data ->> '管护联络人' AS manager, imp.imp_data ->> '联络电话' AS phone "
+                f"FROM {table} q{join_sql} WHERE {where_sql} "
+                f"AND (imp.imp_data ->> '联络电话') = %s "
+                f"ORDER BY bridge_name LIMIT %s"
+            )
+            return sql, join_params + params + [plan.phone or "", max(plan.limit, 100)]
+
     if plan.intent == "manager_contact":
         # 联系人查询：管护联络人/电话是库里的业务数据（important_target），
         # 直接按人名查库，返回该联络人管护的所有桥梁及其电话。
@@ -222,7 +260,7 @@ def build_query(
             # 注意参数顺序：join 的 %s 出现在 WHERE 之前，必须排在最前
             return sql, join_params + params + [max(plan.limit, 100)]
 
-    if plan.intent == "detail":
+    if plan.intent in {"detail", "navigation"}:
         # 单桥详情：返回整行，并把坐标转成可读文本；同时补充 important_target 属性。
         if roles.coordinate_column:
             if roles.coordinate_is_geometry:
@@ -253,14 +291,15 @@ def build_query(
             )
             imp_select = f", {imp_expr}"
         sql = (
-            f"SELECT q.*, {coord_expr} AS coordinate{imp_select} "
+            f"SELECT q.*, {coord_expr} AS coordinate{imp_select}, "
+            f"COUNT(*) OVER() AS total_count "
             f"FROM {table} q{join_sql} WHERE {where_sql}{order_sql} LIMIT %s"
         )
         return sql, join_params + params + [plan.limit]
 
     sql = (
         f"SELECT {code} AS code, {name} AS name, {region} AS region, "
-        f"{city} AS city, {time} AS ts "
+        f"{city} AS city, {time} AS ts, COUNT(*) OVER() AS total_count "
         f"FROM {table} q{join_sql} WHERE {where_sql}{order_sql} LIMIT %s"
     )
     return sql, join_params + params + [plan.limit]
@@ -379,6 +418,29 @@ def format_answer(plan: QueryPlan, columns: list[str], rows: list[tuple], cfg: C
             lines.append(f"  …（共 {len(rows)} 组，仅显示前 30 组）")
         return "\n".join(lines)
 
+    if plan.intent == "phone_owner":
+        if not rows:
+            return f"库里没有以「{plan.phone}」为联系电话的管护联络人记录，请确认号码是否正确。"
+        pairs: dict[str, set[str]] = {}
+        bridges: list[str] = []
+        for row in rows:
+            person = _text(row[2]) if len(row) > 2 and _text(row[2]) != "-" else "未知"
+            phone = _text(row[3]) if len(row) > 3 else "-"
+            pairs.setdefault(person, set()).add(phone)
+            bridges.append(_text(row[0]))
+        lines = [f"「{plan.phone}」对应的管护联络人是 {person}" for person in pairs]
+        for person, phones in pairs.items():
+            for ph in sorted(phones):
+                if ph != "-":
+                    lines.append(f"联系电话：{ph}")
+        note = "、".join(bridges[:10])
+        if len(bridges) > 10:
+            note += f" 等 {len(bridges)} 座"
+        elif len(bridges) > 1:
+            note += f"（共 {len(bridges)} 座）"
+        lines.append(f"管护桥梁：{note}")
+        return "\n".join(lines)
+
     if plan.intent == "manager_contact":
         if not rows:
             return plan.empty_hint or f"没有找到管护联络人「{plan.manager}」的记录，请确认姓名是否正确。"
@@ -410,7 +472,41 @@ def format_answer(plan: QueryPlan, columns: list[str], rows: list[tuple], cfg: C
             return f"没有找到“{detail}”的桥梁。可以换个说法，例如“有哪些有问题的桥梁”。"
         return "没有找到符合条件的桥梁。可以换个说法，例如“有哪些有问题的桥梁”。"
 
-    header = f"共找到 {len(rows)} 座桥梁："
+    # 真实总数来自 SQL 的 COUNT(*) OVER() 窗口列；被 50 条上限截断时标题要明说，
+    # 不能把「符合条件 314 座、显示前 50 座」写成「共找到 50 座」
+    total = None
+    if rows and columns:
+        try:
+            total = rows[0][columns.index("total_count")]
+        except (ValueError, IndexError):
+            total = None
+    if total and len(rows) < total:
+        header = f"共找到 {total} 座桥梁，显示前 {len(rows)} 座："
+    else:
+        header = f"共找到 {len(rows)} 座桥梁："
+    # 列表标题带上问题的口径/条件，让用户一眼看出这批桥回答的是哪个问题
+    # （「隐患程度=无，共找到 50 座桥梁」而不是光秃秃的「共找到 50 座桥梁」）
+    if plan.intent == "list":
+        scope = plan.describe(include_intent=False)
+        if scope and scope != "列出桥梁记录":
+            header = f"{scope}，{header}"
+
+    if plan.intent == "navigation":
+        item = dict(zip(columns, rows[0]))
+        title = _text(item.get("bridge_name") or item.get("name") or item.get("title"))
+        address = _text(item.get("address") or item.get("imp_location"))
+        coord_text = _text(item.get("coordinate"))
+        lines = [f"🧭 {title} 的导航信息："]
+        if address != "-":
+            lines.append(f"   位置：{address}")
+        m = re.search(r"POINT\s*Z?\s*\(\s*([\-\d.]+)\s+([\-\d.]+)", coord_text, re.I)
+        if m:
+            lines.append(f"   坐标：经度 {m.group(1)}，纬度 {m.group(2)}")
+            lines.append("")
+            lines.append("点击下方按钮开始导航。")
+        else:
+            lines.append("   坐标：未登记，无法导航")
+        return "\n".join(lines)
 
     if plan.intent == "detail":
         lines = [header]
@@ -503,7 +599,8 @@ def format_answer(plan: QueryPlan, columns: list[str], rows: list[tuple], cfg: C
             parts.append(f"时间：{ts[:19]}")
         lines.append("   ".join(parts))
     if len(rows) >= plan.limit:
-        lines.append(f"（最多显示 {plan.limit} 条，可用“前 100 条”等方式调整）")
+        extra = f"，符合条件共 {total} 座" if total and len(rows) < total else ""
+        lines.append(f"（最多显示 {plan.limit} 条{extra}，可用“前 100 条”等方式调整）")
     return "\n".join(lines)
 
 

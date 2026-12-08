@@ -22,7 +22,8 @@ PAGE_PATH = Path(__file__).parent / "frontend" / "index.html"
 # 按 session_id（前端每次打开页面生成一个）存上一问的口径/实体快照，
 # 30 分钟无活动自动清理，避免内存无限增长。
 # ---------------------------------------------------------------------------
-_CONTEXTS: dict[str, tuple[float, dict[str, Any]]] = {}
+# tuple 第 3 位是 last_list：最近一次列表的桥名顺序（「导航到第N座」承接用）
+_CONTEXTS: dict[str, tuple[float, dict[str, Any], list[str] | None]] = {}
 _CONTEXT_TTL = 1800.0
 _CONTEXT_MAX = 200
 
@@ -31,22 +32,34 @@ def _get_context(session_id: str) -> dict[str, Any] | None:
     item = _CONTEXTS.get(session_id)
     if item is None:
         return None
-    ts, ctx = item
+    ts, ctx, last_list = item
     if time.time() - ts > _CONTEXT_TTL:
         _CONTEXTS.pop(session_id, None)
         return None
     return ctx
 
 
-def _set_context(session_id: str, ctx: dict[str, Any] | None) -> None:
-    if not ctx:
+def _get_last_list(session_id: str) -> list[str] | None:
+    item = _CONTEXTS.get(session_id)
+    if item is None:
+        return None
+    if time.time() - item[0] > _CONTEXT_TTL:
+        return None
+    return item[2]
+
+
+def _set_context(session_id: str, ctx: dict[str, Any] | None, last_list: list[str] | None = None) -> None:
+    prev = _CONTEXTS.get(session_id)
+    if last_list is None and prev:
+        last_list = prev[2]  # 本问没有新列表时保留上一问的列表顺序
+    if not ctx and last_list is None:
         _CONTEXTS.pop(session_id, None)
         return
     if len(_CONTEXTS) >= _CONTEXT_MAX:
         # 挤掉最早过期的会话
         oldest = min(_CONTEXTS, key=lambda k: _CONTEXTS[k][0])
         _CONTEXTS.pop(oldest, None)
-    _CONTEXTS[session_id] = (time.time(), ctx)
+    _CONTEXTS[session_id] = (time.time(), ctx, last_list)
 
 
 def collect_stats(cfg: Config, source: str) -> dict[str, Any]:
@@ -143,10 +156,13 @@ class Handler(BaseHTTPRequestHandler):
                 # 必须走 Session.resolve：它包含大模型兜底、多轮承接与「（大模型理解：…）」标记。
                 # 之前这里直接调 parse + run_query，导致网页端完全绕过了兜底逻辑。
                 session_id = str(payload.get("session_id") or "default")
+                session.last_list = _get_last_list(session_id)
                 data = session.resolve(question, context=_get_context(session_id))
-                _set_context(session_id, data.get("context"))
+                _set_context(session_id, data.get("context"), data.get("last_list"))
                 payload_out = {
                     "answer": data["answer"],
+                    "navigation": data.get("navigation"),
+                    "suggestions": data.get("suggestions") or [],
                     "sql": data["sql"],
                     "params": data["params"],
                     "plan": data["plan"],

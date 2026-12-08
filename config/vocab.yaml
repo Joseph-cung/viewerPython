@@ -1,0 +1,86 @@
+# ============================================================================
+# 字段字典：数据库字段 × 同义词 × 值域白名单
+#
+# 用途：LLM 意图识别（llm.py 兜底）的"查字典填空"依据。
+#   - prompt 注入：模型看到字段清单与标准值，把口语词映射到标准值；
+#   - 输出校验：_to_plan 只接受标准值（或能经同义词反查映射到标准值的词），
+#     映射不上的一律丢弃，绝不入 SQL。
+#
+# 规则：
+#   1. 每个条目的 key 对应 LLM 输出 JSON 的一个键，也对应 QueryPlan 的处理通道；
+#   2. values 是库里真实存在的值（改字段值要同步改这里）；
+#   3. synonyms 是口语/别名 -> 标准值的映射，加同义词只改这里，不用动 Python；
+#   4. 值域来自 2026-12-08 全库扫描，新值出现时（如出现已废弃桥梁）需更新。
+# ============================================================================
+
+version: 1
+
+fields:
+
+  # ---- 是否废弃（important_target「是否废弃」/ quick_reporting.fields.abandoned）----
+  - key: abandoned
+    label: 是否废弃
+    type: bool
+    synonyms_true: [废弃, 荒废, 弃用, 停用, 报废, 废除, 不再使用, 废旧]
+    synonyms_false: [在用, 使用中, 未废弃, 未弃用, 未停用, 通行, 通行中, 正在使用, 投入使用]
+    note: 未登记废弃状态的桥梁一律按在用处理；当前库里没有已废弃桥梁，问废弃得到 0 座是真实情况
+
+  # ---- 隐患程度（quick_reporting.fields.hiddenDegree）----
+  - key: hidden_degree
+    label: 隐患程度
+    type: enum
+    column: hiddenDegree
+    values:
+      无: [无隐患, 没有隐患, 无缺损, 完好, 没有缺损, 无病害]
+      轻微缺损: [轻微, 轻度, 轻微缺损, 轻度缺损, 小缺损]
+      中等缺损: [中等, 中度, 中等缺损, 中度缺损]
+      严重缺损: [严重, 重度, 严重缺损, 重度缺损, 大缺损]
+    note: 「有问题的桥」= 隐患程度不是「无」；「没有问题的桥」= 隐患程度=「无」
+
+  # ---- 结构材料（quick_reporting.fields.material）----
+  - key: material
+    label: 结构材料
+    type: enum
+    column: material
+    values:
+      钢筋混凝土: [钢筋混凝土, 混凝土, 砼]
+      砖石: [砖石, 砖, 石料, 石头]
+      混合: [混合, 混合结构, 混合材料]
+      钢材: [钢材, 钢, 钢结构]
+      竹木: [竹木, 木, 木质, 竹]
+    note: 库内材料只有这 5 种，模型不得发明「石头桥」以外的值
+
+  # ---- 结构类型（quick_reporting.fields.structureType）----
+  - key: structure_type
+    label: 结构类型
+    type: enum
+    column: structureType
+    values:
+      梁桥: [梁桥, 梁, 梁式桥]
+      拱桥: [拱桥, 拱, 拱形桥]
+      其他: [其他, 其它]
+    note: 库内类型只有这 3 种
+
+  # ---- 处置方案（quick_reporting.fields.remedyPlan）----
+  - key: remedy_plan
+    label: 处置方案
+    type: enum
+    column: remedyPlan
+    values:
+      小修保养: [小修保养, 小修, 保养]
+      加固维修: [加固维修, 加固, 维修, 修一修, 马上修]
+      拆除重建: [拆除重建, 重建, 拆了重建]
+      废弃封闭: [废弃封闭, 封闭]
+      废弃拆除: [废弃拆除]
+    note: 「需要修的桥」优先映射到「加固维修」或「小修保养」，不要映射到隐患口径
+
+  # ---- 处置进度（quick_reporting.fields.remedyProgress）----
+  - key: remedy_progress
+    label: 处置进度
+    type: enum
+    column: remedyProgress
+    values:
+      已完成: [已完成, 完成, 整治完了, 修好了]
+      已启动: [已启动, 启动了, 在整治, 整治中]
+      未启动: [未启动, 没启动, 还没整治, 没修]
+    note: 整治中/修桥进度类问题用这个字段

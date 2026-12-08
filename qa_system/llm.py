@@ -31,6 +31,10 @@ SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只�
   "problem": "problem" | "normal" | null,
   "anomaly": true | false | null,
   "review": true | false | null,
+  "abandoned": true | false | null,
+  "hidden_degree": "标准值" | null,
+  "material": "标准值" | null,
+  "structure_type": "标准值" | null,
   "district": "区县名" | null,
   "township": "乡镇名" | null,
   "village": "村名" | null,
@@ -49,8 +53,9 @@ SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只�
 口径（务必严格区分，不要混用）：
 - 异常/不正常/形变/沉降 = 有 InSAR 异常，anomaly=true。
 - 正常/无异常/没异常 = 没有 InSAR 异常，anomaly=false。
-- 有问题/隐患/病害/危险/风险/缺陷/损毁/不合格 = 隐患等级>=1，problem="problem"。
-- 没有问题/无问题/无隐患/合格/已修复 = 隐患等级<1，problem="normal"。
+- 有问题/隐患/病害/危险/风险/缺陷/损毁/不合格 = 隐患程度不是「无」（轻微/中等/严重缺损），problem="problem"。
+- 没有问题/无问题/无隐患/完好/合格 = 隐患程度=「无」，problem="normal"。
+- 能判断出具体隐患程度时优先填 hidden_degree（比 problem 更精确）；废弃/荒废/在用填 abandoned；材料、结构类型填对应标准值。
 - 已核查/已审核 = review=true；未核查/待核查/没有核查 = review=false。
 - 问数量/多少个/几座 = intent="count"；按乡镇/区县统计/分布 = intent="group"；某座桥的详情/坐标/建成年份 = intent="detail"。
 - 按 XX 统计/XX 分布/各 XX 有多少 = intent="group"，group_dim 填对应维度：乡镇=township、区县/地区=district、隐患等级=hidden_level、处置方案=remedy_plan、结构类型=structure_type、结构材料=material、建成年代=build_decade、隐患程度=hidden_degree、核查状态=review_state、异常状态=anomaly_state、问题状态=problem_state。
@@ -457,8 +462,6 @@ def _to_plan(
             )
         )
 
-    json_col = roles.json_column
-    json_ok = bool(json_col and json_col.replace("_", "").isalnum())
     level = data.get("hidden_level")
     if level is not None and json_ok and str(level).isdigit():
         plan.filters.append(Filter(f"({json_col} ->> 'hiddenLevel') = %s", (str(level),), f"隐患等级={level}"))
@@ -473,6 +476,34 @@ def _to_plan(
             )
             # 方案比「有问题」更精确，两者叠加会把结果筛空（如「哪些桥需要马上修」）
             plan.problem = None
+    # ---- 字典化字段：值必须经 vocab 归一到标准值，映射不上的一律丢弃 ----
+    abandoned = data.get("abandoned")
+    if abandoned is not None:
+        from .vocab import normalize as _norm
+        normed = _norm(abandoned, "abandoned")
+        if normed == "true":
+            plan.abandoned = True
+        elif normed == "false":
+            plan.abandoned = False
+
+    json_col = roles.json_column
+    json_ok = bool(json_col and json_col.replace("_", "").isalnum())
+    from .vocab import normalize as _norm_value
+    for key, json_key, label in (
+        ("hidden_degree", "hiddenDegree", "隐患程度"),
+        ("material", "material", "结构材料"),
+        ("structure_type", "structureType", "结构类型"),
+    ):
+        value = data.get(key)
+        if not (value and json_ok):
+            continue
+        std = _norm_value(value, key)
+        if std:
+            plan.filters.append(Filter(f"({json_col} ->> '{json_key}') = %s", (std,), f"{label}={std}"))
+            if key == "hidden_degree":
+                # 具体程度比「有问题」口径更精确，两者叠加会把结果筛空
+                plan.problem = None
+
     build_year = data.get("build_year")
     if build_year and json_ok and re_fullmatch_year(build_year):
         plan.filters.append(Filter(f"({json_col} ->> 'buildYear') LIKE %s", (f"%{build_year}%",), f"建成年代={build_year}"))
@@ -518,7 +549,14 @@ def _to_plan(
         if not plan.group_by:
             plan.intent = "count"
 
-    if intent != "group" and not plan.filters and plan.problem is None and plan.anomaly is None and plan.review is None:
+    if (
+        intent != "group"
+        and not plan.filters
+        and plan.problem is None
+        and plan.anomaly is None
+        and plan.review is None
+        and plan.abandoned is None
+    ):
         return None
     if intent == "group":
         # group 至少要有一项实质内容，防止模型只输出 intent=group 时退化为全表分布：
@@ -546,9 +584,12 @@ def fallback_unknown(
     if not _service_available(cfg):
         return result
     idx = index or {}
+    from .vocab import prompt_text as _vocab_text
     context = (
         f"可选区县：{', '.join(idx.get('cities', [])[:30])}\n"
         f"可选桥名示例：{', '.join(idx.get('names', [])[:60])}\n"
+        "\n字段字典（口语词必须映射到下面的标准字段与标准值）：\n"
+        f"{_vocab_text()}\n"
     )
     prompt = SYSTEM_PROMPT + "\n" + context + "\n用户问题：" + question + "\n只输出 JSON："
     try:
@@ -592,11 +633,14 @@ def fallback(
         return result
 
     idx = index or {}
+    from .vocab import prompt_text as _vocab_text
     context = (
         f"可选区县：{', '.join(idx.get('cities', [])[:30])}\n"
         f"可选乡镇示例：{', '.join(idx.get('regions', [])[:40])}\n"
         f"可选桥名示例：{', '.join(idx.get('names', [])[:80])}\n"
         f"可选处置方案：{', '.join(idx.get('remedy_plans', [])[:20]) or '（无）'}\n"
+        "\n字段字典（口语词必须映射到下面的标准字段与标准值）：\n"
+        f"{_vocab_text()}\n"
     )
     prompt = SYSTEM_PROMPT + "\n" + context + "\n用户问题：" + question + "\n只输出 JSON："
 

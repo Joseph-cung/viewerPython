@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import time
 from dataclasses import dataclass
@@ -23,8 +24,8 @@ from .db import (
 )
 from .demo import create_demo_session
 from .engine import run_query
-from .llm import chat_reply, fallback
-from .nlp import NEED_TOPIC_REPLY, parse, snapshot
+from .llm import chat_reply, fallback, fallback_unknown
+from .nlp import NEED_TOPIC_REPLY, is_related, ordinal_nav, parse, snapshot
 
 # 规则和模型都没听懂时的反问，不再返回「没有找到符合条件的桥梁」
 RETRY_UNSURE_REPLY = (
@@ -73,6 +74,8 @@ class Session:
     # 多轮上下文：上一问的口径/实体快照，供「那醴陵市呢」「它呢」承接。
     # 网页端每个请求新建 Session，由 web.py 按 session_id 存取并传入。
     context: dict[str, Any] | None = None
+    # 最近一次列表回答的桥名顺序，供「导航到第3个桥」承接
+    last_list: list[str] | None = None
 
     def resolve(self, question: str, context: dict[str, Any] | None = None) -> dict:
         """解析 + 执行，含大模型兜底、多轮承接与可见标记。
@@ -83,7 +86,37 @@ class Session:
         """
         started = time.perf_counter()
         ctx = context if context is not None else self.context
+        ord_flag, ord_val = ordinal_nav(question, self.last_list)
+        if ord_flag == 1:
+            question = ord_val
         plan = parse(question, self.cfg, self.roles, self.index, context=ctx)
+        if ord_flag == 2:
+            # 有序数但承接不到：没有列表记忆，或序数超出记录范围
+            if self.last_list:
+                hint = (
+                    f"只能承接最近一次列表的前 1~{len(self.last_list)} 座桥梁。\n"
+                    f"如需更多，请先追问「显示全部」，再说「导航到第N座」。"
+                )
+            else:
+                hint = "请先列出桥梁（例如「醴陵市的桥梁有哪些」），再说「导航到第N座」。"
+            return {
+                "answer": hint,
+                "navigation": None,
+                "suggestions": [],
+                "sql": "",
+                "params": [],
+                "plan": plan.describe(),
+                "rows": [],
+                "model_used": False,
+                "model_attempted": plan.model_attempted,
+                "model_elapsed": round(plan.model_elapsed, 3),
+                "model_error": plan.model_error,
+                "route": "clarify",
+                "elapsed": round(time.perf_counter() - started, 3),
+                "notes": list(plan.notes),
+                "context": self.context,
+                "last_list": self.last_list,
+            }
         result = run_query(self.conn, plan, self.cfg, self.roles, dialect=self.dialect)
         model_used = "由本地模型辅助理解" in "；".join(plan.notes)
 
@@ -95,8 +128,11 @@ class Session:
             not model_used
             and not result["rows"]
             and self.cfg.llm_enabled
-            and plan.intent not in {"out_of_scope", "explain", "identity", "read_only", "need_bridge", "need_topic"}
+            and plan.intent not in {"out_of_scope", "explain", "identity", "read_only", "need_bridge", "need_topic", "phone_owner"}
             and not plan.empty_hint
+            # problem 口径空结果是已知的 hiddenLevel 数据缺口（有固定说明话术），
+            # 不是"没听懂"，不进模型重试
+            and plan.problem is None
             and not _locked_entity(plan)
         ):
             retry = fallback(question, plan, self.cfg, self.roles, self.index, force=True)
@@ -116,7 +152,24 @@ class Session:
         # 模型不可用时才退回拒答话术。桥梁统计数字永远不进大模型，由 SQL 计算。
         chat_used = False
         if plan.intent == "out_of_scope" and not model_used and self.cfg.llm_enabled:
-            cr = chat_reply(question, self.cfg)
+            # 范围外先送意图识别（prompt 带字段字典）：「荒废的桥梁」这类新问法
+            # 模型能对照字典映射到是否废弃等标准字段；问句不含领域词的纯闲聊
+            # 才直接进自由问答，不多花一次模型调用
+            if is_related(question, self.index):
+                retry = fallback_unknown(question, self.cfg, self.roles, self.index)
+                plan.model_attempted = plan.model_attempted or retry.attempted
+                plan.model_elapsed += retry.elapsed
+                if retry.error:
+                    plan.model_error = retry.error
+                if retry.used and retry.plan is not None:
+                    candidate = run_query(self.conn, retry.plan, self.cfg, self.roles, dialect=self.dialect)
+                    retry.plan.model_attempted = plan.model_attempted
+                    retry.plan.model_elapsed = plan.model_elapsed
+                    retry.plan.model_error = plan.model_error
+                    plan, model_used = retry.plan, True
+                    result = candidate
+            if not model_used:
+                cr = chat_reply(question, self.cfg)
             if cr.attempted:
                 plan.model_attempted = True
                 plan.model_elapsed += float(cr.elapsed or 0.0)
@@ -167,8 +220,53 @@ class Session:
         if new_ctx is not None:
             self.context = new_ctx
 
+        # 导航意图：从查询结果提取坐标，供前端渲染「导航」按钮（腾讯地图 URI）
+        navigation = None
+        if plan.intent == "navigation" and result["rows"]:
+            item = dict(zip(result["columns"], result["rows"][0]))
+            m = re.search(
+                r"POINT\s*Z?\s*\(\s*([\-\d.]+)\s+([\-\d.]+)",
+                str(item.get("coordinate") or ""),
+                re.I,
+            )
+            if m:
+                name = str(item.get("bridge_name") or item.get("name") or item.get("title") or "").strip()
+                addr = str(item.get("address") or "").strip()
+                navigation = {
+                    "lng": float(m.group(1)),
+                    "lat": float(m.group(2)),
+                    "name": name or "目标桥梁",
+                    "addr": addr,
+                }
+
+        # 记录最近一次列表的桥名顺序（序数导航用）
+        if plan.intent == "list" and result["rows"] and "name" in result["columns"]:
+            ni = result["columns"].index("name")
+            self.last_list = [str(r[ni]) for r in result["rows"]]
+
+        # 智能引导：按当前问题推荐最相关的追问（具体问题文本，点击即发）
+        suggestions: list[str] = []
+        if plan.intent in {"detail", "navigation"} and result["rows"] and plan.intent == "detail":
+            item = dict(zip(result["columns"], result["rows"][0]))
+            bname = str(item.get("bridge_name") or item.get("name") or item.get("title") or "").strip()
+            bname = bname.split(" ")[0]
+            if bname and bname != "-":
+                suggestions.append(f"导航到{bname}")
+        elif plan.intent in {"count", "list"} and result["rows"]:
+            scope = None
+            for f in plan.filters:
+                if f.label.startswith(("地区=", "区域=", "城市=")):
+                    scope = f.label.split("=", 1)[1]
+                    break
+            if scope:
+                suggestions.append(f"{scope}需要修复的桥梁有多少座")
+            if plan.intent == "list" and len(result["rows"]) >= plan.limit:
+                suggestions.append("显示全部")
+
         return {
             "answer": "\n".join(parts),
+            "navigation": navigation,
+            "suggestions": suggestions,
             "sql": result["sql"],
             "params": result["params"],
             "plan": result["plan"],
@@ -181,6 +279,7 @@ class Session:
             "elapsed": round(time.perf_counter() - started, 3),
             "notes": [n for n in plan.notes if n != "由本地模型辅助理解"],
             "context": new_ctx,
+            "last_list": self.last_list,
         }
 
     def ask(self, question: str, verbose: bool = False) -> str:

@@ -67,7 +67,7 @@ def check_plan(plan, case: dict, sql: str) -> list[str]:
     if case.get("ratio") and not plan.ratio:
         errors.append("应标记为计算占比，实际未标记")
 
-    for key in ("anomaly", "problem", "review", "manager"):
+    for key in ("anomaly", "problem", "review", "manager", "phone", "abandoned", "limit"):
         if key in case and getattr(plan, key) != case[key]:
             errors.append(f"{key} 应为 {case[key]}，实际 {getattr(plan, key)}")
 

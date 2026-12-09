@@ -1,9 +1,13 @@
-"""本地大模型兜底解析（Ollama）。
+"""本地大模型解析（意图识别 + 追问理解）。
 
-设计原则：
-- 规则解析器（nlp.parse）始终是主路径；本模块只在规则"没有明确结果"时兜底。
+设计原则（2026-12-08 架构升级：模型从"兜底"转正为"主通道"）：
+- 规则层只处理"有把握"的问法（锁到实体/口径的精确匹配）；
+  其余（裸查/取反/阈值/没听懂的追问）一律交给模型。
 - 大模型只输出受限的结构化 JSON，不接触数据库、不生成 SQL。
-- 所有输出经白名单校验后才转成查询条件；字段/取值都来自训练索引或固定枚举。
+- 所有输出经白名单校验（_validate_output + _to_plan）后才转成查询条件；
+  非法输出带着错误反馈重试一次，仍非法则放弃——模型只选不造，防幻觉。
+- 追问（「非混凝土的呢」「拱桥以外的」）由 plan_with_context 带着上一问
+  条件重理解；模型不可用时 nlp._apply_context 做确定性取反兜底。
 - 任何异常（模型未启动、超时、输出非法）都静默降级回规则结果。
 """
 
@@ -19,7 +23,8 @@ from typing import Any
 
 from .config import Config
 from .db import IMPORTANT_CODE_KEY, Roles
-from .nlp import OUT_OF_SCOPE_REPLY, Filter, QueryPlan
+from .nlp import CONTRAST_RE, OUT_OF_SCOPE_REPLY, Filter, QueryPlan
+from .schema_card import card as _schema_card
 
 SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只输出 JSON，不要输出解释文字。
 用户用中文提问，你把它翻译成下面的结构化字段。不确定或不属于本项目的字段一律留空或 null。
@@ -35,6 +40,7 @@ SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只�
   "hidden_degree": "标准值" | null,
   "material": "标准值" | null,
   "structure_type": "标准值" | null,
+  "remedy_progress": "标准值" | null,
   "district": "区县名" | null,
   "township": "乡镇名" | null,
   "village": "村名" | null,
@@ -47,8 +53,21 @@ SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只�
   "recent": true | false,
   "group_dim": "township"|"district"|"hidden_level"|"remedy_plan"|"structure_type"|"material"|"build_decade"|"hidden_degree"|"review_state"|"anomaly_state"|"problem_state" | null,
   "count_at_least": 数字 | null,
-  "count_more_than": 数字 | null
+  "count_more_than": 数字 | null,
+  "negated": ["要取反的字段名"],
+  "build_year_op": "gt" | "lt" | null
 }
+
+取反（用户排除某个值时用）：
+- 「非混凝土的桥梁」「不是砖石的」「拱桥以外/除了拱桥」= 对应字段照常填标准值，并加进 negated。
+  例：material 填「钢筋混凝土」，negated 填 ["material"]。
+- 可取反的字段只有：material、structure_type、hidden_degree、remedy_plan、
+  remedy_progress、district、township、abandoned。没有排除语义时 negated 填 []。
+- 「没有问题/无异常」这类口径否定不是取反，按口径规则填 problem/anomaly 即可。
+
+建成年份比较：
+- 「2000年以后/之后建的」= build_year=2000, build_year_op="gt"；「2000年以前/早于2000年」= "lt"。
+- 「2000年建的」不带比较，build_year_op 填 null。
 
 口径（务必严格区分，不要混用）：
 - 异常/不正常/形变/沉降 = 有 InSAR 异常，anomaly=true。
@@ -333,6 +352,11 @@ def needs_fallback(plan: QueryPlan) -> bool:
     明确无关（out_of_scope）、已正确解释的概念问题（explain）、
     以及规则已经锁定口径的普通查询都不兜底，保证既有口径不被模型改写。
     """
+    # 取反/排除类问法（「非混凝土的桥」「拱桥以外」）：规则层不做取反语义，
+    # 一律交给模型基于条件重理解（模型离线时由 nlp._apply_context 确定性取反兜底）
+    if CONTRAST_RE.search(plan.raw or ""):
+        return True
+
     if any("最接近" in n for n in plan.notes):
         return True
 
@@ -395,6 +419,11 @@ def _to_plan(
     plan = QueryPlan(raw="")
     plan.intent = intent
 
+    # JSON 列表达式：后面所有 fields 内的字段筛选都依赖它，必须在使用前定义
+    # （曾因插入新字段块被挤到使用之后，NameError 导致模型兜底静默失败）
+    json_col = roles.json_column
+    json_ok = bool(json_col and json_col.replace("_", "").isalnum())
+
     # 口径：问题和异常互斥（与规则层保持一致）
     anomaly = data.get("anomaly")
     if anomaly is True and roles.anomaly_expr:
@@ -414,6 +443,14 @@ def _to_plan(
         plan.review = False
 
     idx = index or {}
+    negated_raw = data.get("negated")
+    # 取反字段：只接受白名单内的键名，其他一律忽略（防幻觉）
+    negated = (
+        {n for n in negated_raw if isinstance(n, str)}
+        if isinstance(negated_raw, list)
+        else set()
+    ) & {"material", "structure_type", "hidden_degree", "remedy_plan",
+         "remedy_progress", "district", "township", "abandoned"}
     district = _pick(data.get("district"), idx.get("cities", []))
     township = _pick(data.get("township"), idx.get("regions", []))
     bridge = _pick(data.get("bridge_name"), idx.get("names", []))
@@ -422,19 +459,37 @@ def _to_plan(
         plan.filters.append(Filter(f"{roles.name_expr} LIKE %s", (f"%{bridge}%",), f"桥梁名称含“{bridge}”"))
         plan.intent = "detail"
     if district:
-        prefix = next((p for p, d in idx.get("city_prefixes", {}).items() if d == district), None)
-        if prefix and roles.code_column and roles.region_column:
-            plan.filters.append(
-                Filter(
-                    f"({roles.region_column} LIKE %s OR {roles.code_column} LIKE %s)",
-                    (f"{district}%", f"%-{prefix}%"),
-                    f"地区={district}（含编号前缀{prefix}）",
-                )
-            )
-        elif roles.region_column:
-            plan.filters.append(Filter(f"{roles.region_column} LIKE %s", (f"{district}%",), f"地区={district}"))
+        # 地区口径必须与规则层完全一致：优先用语义层的区县维度（按编号段归属，
+        # 能纠正地址被错填的记录）。模型路径原先只按地址前缀 LIKE，
+        # 与规则层差出 1 座（醴陵市 308 vs 307），同一问题两个答案不能接受。
+        from . import semantics as _semantics
+
+        dim = _semantics.dimension("district") if _semantics.available(roles) else None
+        if dim is not None:
+            sql, params, label = f"({dim.sql}) = %s", (district,), f"地区={district}"
+        else:
+            prefix = next((p for p, d in idx.get("city_prefixes", {}).items() if d == district), None)
+            if prefix and roles.code_column and roles.region_column:
+                sql = f"({roles.region_column} LIKE %s OR {roles.code_column} LIKE %s)"
+                params = (f"{district}%", f"%-{prefix}%")
+                label = f"地区={district}（含编号前缀{prefix}）"
+            elif roles.region_column:
+                sql = f"{roles.region_column} LIKE %s"
+                params = (f"{district}%",)
+                label = f"地区={district}"
+            else:
+                sql, params, label = "", (), ""
+        if sql:
+            if "district" in negated:
+                sql, label = f"NOT ({sql})", label.replace("=", "≠", 1)
+            plan.filters.append(Filter(sql, params, label))
     if township and roles.region_column:
-        plan.filters.append(Filter(f"{roles.region_column} LIKE %s", (f"%{township}%",), f"乡镇含“{township}”"))
+        sql = f"{roles.region_column} LIKE %s"
+        params = (f"%{township}%",)
+        label = f"乡镇含“{township}”"
+        if "township" in negated:
+            sql, label = f"NOT ({sql})", f"乡镇不含“{township}”"
+        plan.filters.append(Filter(sql, params, label))
 
     # 村：存放在 important_target 的「村」字段，按桥梁编号子查询关联
     # （quick_reporting 本身没有村字段）。模型输出的村名无法白名单校验
@@ -471,12 +526,30 @@ def _to_plan(
     if remedy and json_ok and isinstance(remedy, str) and len(remedy) <= 12:
         # 只接受库里真实存在的方案值，否则模型会把「马上修」这类口语当成字段值
         if not allowed_remedy or remedy in allowed_remedy:
-            plan.filters.append(
-                Filter(f"({json_col} ->> 'remedyPlan') LIKE %s", (f"%{remedy}%",), f"处置方案含“{remedy}”")
-            )
+            if "remedy_plan" in negated:
+                plan.filters.append(
+                    Filter(
+                        f"NOT (({json_col} ->> 'remedyPlan') LIKE %s)",
+                        (f"%{remedy}%",),
+                        f"处置方案不含“{remedy}”",
+                    )
+                )
+            else:
+                plan.filters.append(
+                    Filter(f"({json_col} ->> 'remedyPlan') LIKE %s", (f"%{remedy}%",), f"处置方案含“{remedy}”")
+                )
             # 方案比「有问题」更精确，两者叠加会把结果筛空（如「哪些桥需要马上修」）
             plan.problem = None
     # ---- 字典化字段：值必须经 vocab 归一到标准值，映射不上的一律丢弃 ----
+    # 整治进度：vocab 白名单归一（「还没修」→未启动）
+    rp = data.get("remedy_progress")
+    if rp:
+        from .vocab import normalize as _norm_rp
+        std_rp = _norm_rp(rp, "remedy_progress")
+        if std_rp:
+            plan.remedy_progress = std_rp
+            plan.remedy_progress_negated = "remedy_progress" in negated
+
     abandoned = data.get("abandoned")
     if abandoned is not None:
         from .vocab import normalize as _norm
@@ -485,9 +558,10 @@ def _to_plan(
             plan.abandoned = True
         elif normed == "false":
             plan.abandoned = False
+        # 取反语义：模型填了「在用」却要求取反 = 问废弃（反之亦然）
+        if plan.abandoned is not None and "abandoned" in negated:
+            plan.abandoned = not plan.abandoned
 
-    json_col = roles.json_column
-    json_ok = bool(json_col and json_col.replace("_", "").isalnum())
     from .vocab import normalize as _norm_value
     for key, json_key, label in (
         ("hidden_degree", "hiddenDegree", "隐患程度"),
@@ -499,14 +573,34 @@ def _to_plan(
             continue
         std = _norm_value(value, key)
         if std:
-            plan.filters.append(Filter(f"({json_col} ->> '{json_key}') = %s", (std,), f"{label}={std}"))
+            expr = f"({json_col} ->> '{json_key}')"
+            if key in negated:
+                # 取反走 IS DISTINCT FROM：值本身为 NULL 的桥也算「不是」（补集语义）
+                plan.filters.append(Filter(f"{expr} IS DISTINCT FROM %s", (std,), f"{label}≠{std}"))
+            else:
+                plan.filters.append(Filter(f"{expr} = %s", (std,), f"{label}={std}"))
             if key == "hidden_degree":
                 # 具体程度比「有问题」口径更精确，两者叠加会把结果筛空
                 plan.problem = None
 
     build_year = data.get("build_year")
     if build_year and json_ok and re_fullmatch_year(build_year):
-        plan.filters.append(Filter(f"({json_col} ->> 'buildYear') LIKE %s", (f"%{build_year}%",), f"建成年代={build_year}"))
+        by_op = data.get("build_year_op")
+        if by_op in {"gt", "lt"}:
+            # 年份比较：fields 里是「2000」这类文本，先守卫 4 位数字再 CAST 比较
+            year = int(build_year)
+            op_sql = ">" if by_op == "gt" else "<"
+            word = "晚于" if by_op == "gt" else "早于"
+            plan.filters.append(
+                Filter(
+                    f"(({json_col} ->> 'buildYear') ~ '^\\d{{4}}' AND "
+                    f"CAST(SUBSTRING({json_col} ->> 'buildYear' FROM 1 FOR 4) AS INTEGER) {op_sql} %s)",
+                    (year,),
+                    f"建成年份{word}{year}",
+                )
+            )
+        else:
+            plan.filters.append(Filter(f"({json_col} ->> 'buildYear') LIKE %s", (f"%{build_year}%",), f"建成年代={build_year}"))
     created_year = data.get("created_year")
     if created_year and roles.time_column and re_fullmatch_year(created_year) and not build_year:
         plan.filters.append(Filter(f"CAST({roles.time_column} AS TEXT) LIKE %s", (f"{created_year}%",), f"创建年份={created_year}"))
@@ -556,6 +650,7 @@ def _to_plan(
         and plan.anomaly is None
         and plan.review is None
         and plan.abandoned is None
+        and plan.remedy_progress is None
     ):
         return None
     if intent == "group":
@@ -573,6 +668,78 @@ def re_fullmatch_year(value: Any) -> bool:
     return len(s) == 4 and s.isdigit() and 1900 <= int(s) <= 2100
 
 
+# ---------------------------------------------------------------------------
+# 校验层：确定性代码不信任模型输出。首次输出非法时，把错误反馈给模型重试一次；
+# 仍非法则放弃本次解析（上层回退规则/诚实拒答），绝不带着非法计划查库。
+# ---------------------------------------------------------------------------
+
+_NEGATABLE_KEYS = ("material", "structure_type", "hidden_degree",
+                   "remedy_plan", "remedy_progress", "district", "township", "abandoned")
+
+
+def _validate_output(data: Any) -> list[str]:
+    """校验模型输出，返回错误列表（空 = 合法）。"""
+    if not isinstance(data, dict):
+        return ["输出必须是 JSON 对象"]
+    if data.get("related") is False:
+        return []
+    errors: list[str] = []
+    if data.get("intent") not in {"count", "list", "group", "detail"}:
+        errors.append("intent 必须是 count/list/group/detail 之一")
+    negated_raw = data.get("negated")
+    if negated_raw not in (None, []) and not isinstance(negated_raw, list):
+        errors.append("negated 必须是字符串数组")
+    if isinstance(negated_raw, list):
+        bad = [n for n in negated_raw if n not in _NEGATABLE_KEYS]
+        if bad:
+            errors.append(f"negated 里的 {bad} 不是可取反字段，只能选：{list(_NEGATABLE_KEYS)}")
+    from .vocab import all_fields, normalize as _norm
+    vocab = all_fields()
+    for key in ("hidden_degree", "material", "structure_type", "remedy_plan", "remedy_progress"):
+        v = data.get(key)
+        if v and not _norm(v, key):
+            field = vocab.get(key)
+            allowed = "、".join(field.values.keys()) if field else "字典值域"
+            errors.append(f"{key} 的值「{v}」不在值域内，只能选：{allowed}")
+    return errors
+
+
+def _ask_plan(prompt: str, cfg: Config) -> tuple[dict[str, Any] | None, float]:
+    """调模型生成计划 JSON；首次输出非法时带着错误反馈重试一次。"""
+    started = time.perf_counter()
+    data = _ask_model(cfg, prompt)
+    if data is not None:
+        errors = _validate_output(data)
+        if errors:
+            retry_prompt = (
+                prompt
+                + "\n\n你上一次的输出存在以下问题：\n- "
+                + "\n- ".join(errors)
+                + "\n请严格按规则重新输出完整 JSON。"
+            )
+            retried = _ask_model(cfg, retry_prompt)
+            if retried is not None:
+                data = retried
+    return data, time.perf_counter() - started
+
+
+def _context_block(idx: dict[str, Any]) -> str:
+    """注入 prompt 的素材：库画像卡 + 训练索引实体 + 字段字典。"""
+    from .vocab import prompt_text as _vocab_text
+
+    card = _schema_card()
+    head = f"【数据库真实值域分布（值:数量）】\n{card}\n\n" if card else ""
+    return (
+        head
+        + f"可选区县：{', '.join(idx.get('cities', [])[:30])}\n"
+        + f"可选乡镇示例：{', '.join(idx.get('regions', [])[:40])}\n"
+        + f"可选桥名示例：{', '.join(idx.get('names', [])[:80])}\n"
+        + f"可选处置方案：{', '.join(idx.get('remedy_plans', [])[:20]) or '（无）'}\n"
+        + "\n字段字典（口语词必须映射到下面的标准字段与标准值）：\n"
+        + f"{_vocab_text()}\n"
+    )
+
+
 def fallback_unknown(
     question: str,
     cfg: Config,
@@ -584,19 +751,12 @@ def fallback_unknown(
     if not _service_available(cfg):
         return result
     idx = index or {}
-    from .vocab import prompt_text as _vocab_text
-    context = (
-        f"可选区县：{', '.join(idx.get('cities', [])[:30])}\n"
-        f"可选桥名示例：{', '.join(idx.get('names', [])[:60])}\n"
-        "\n字段字典（口语词必须映射到下面的标准字段与标准值）：\n"
-        f"{_vocab_text()}\n"
-    )
+    context = _context_block(idx)
     prompt = SYSTEM_PROMPT + "\n" + context + "\n用户问题：" + question + "\n只输出 JSON："
     try:
         started = time.perf_counter()
         result.attempted = True
-        data = _ask_model(cfg, prompt)
-        result.elapsed = time.perf_counter() - started
+        data, result.elapsed = _ask_plan(prompt, cfg)
         if not data:
             return result
         plan = _to_plan(data, cfg, roles, idx)
@@ -606,6 +766,87 @@ def fallback_unknown(
         plan.notes.append("由本地模型辅助理解")
         result.plan, result.used = plan, True
     except Exception as exc:  # noqa: BLE001
+        result.error = f"{type(exc).__name__}: {exc}"[:120]
+    return result
+
+
+def _prev_condition_text(context: dict[str, Any]) -> str:
+    """把上一问的快照渲染成给模型看的条件文本；无可继承条件返回空串。"""
+    ctx = context or {}
+    labels: list[str] = []
+    if ctx.get("problem") == "problem":
+        labels.append("有问题（隐患程度≠无）")
+    elif ctx.get("problem") == "normal":
+        labels.append("无问题（隐患程度=无）")
+    if ctx.get("anomaly") is True:
+        labels.append("有 InSAR 异常")
+    elif ctx.get("anomaly") is False:
+        labels.append("无 InSAR 异常")
+    if ctx.get("review") is True:
+        labels.append("已核查")
+    elif ctx.get("review") is False:
+        labels.append("未核查")
+    if ctx.get("abandoned") is True:
+        labels.append("已废弃")
+    elif ctx.get("abandoned") is False:
+        labels.append("在用")
+    if ctx.get("remedy_progress"):
+        mark = "≠" if ctx.get("remedy_progress_negated") else "="
+        labels.append(f"整治进度{mark}{ctx['remedy_progress']}")
+    labels.extend(f.label for f in (ctx.get("filters") or []))
+    return "；".join(labels)
+
+
+def plan_with_context(
+    question: str,
+    context: dict[str, Any],
+    cfg: Config,
+    roles: Roles,
+    index: dict[str, Any],
+) -> LLMResult:
+    """追问模式：把上一问条件一起交给模型，让它输出修正后的完整计划。
+
+    解决规则层永远做不完的追问语义（「非混凝土的呢」「拱桥以外的桥」
+    「换成中等缺损的呢」）：模型决定沿用/取反/替换，输出与主通道同一套
+    JSON 计划，经同一校验层白名单校验。模型不可用或上一问无可继承条件时
+    返回 used=False，由调用方走规则承接。
+    """
+    result = LLMResult()
+    if not cfg.llm_enabled or cfg.llm_provider == "none":
+        return result
+    prev_text = _prev_condition_text(context)
+    if not prev_text:
+        return result
+    if not _service_available(cfg):
+        result.error = "模型服务不可用"
+        return result
+    idx = index or {}
+    prompt = (
+        SYSTEM_PROMPT
+        + "\n" + _context_block(idx)
+        + "\n【追问模式】本句是对上一问的追问或修正。\n"
+        + f"上一问的条件：{prev_text}\n"
+        + "规则：\n"
+        + "- 默认沿用上一问的全部条件，输出的 JSON 必须包含沿用后的完整条件；\n"
+        + "- 本句出现「非X / 不是X / X以外 / 除了X」时，把对应字段照常填标准值并加进 negated；\n"
+        + "- 本句明确给出新值或新实体时，用新值替换旧值；\n"
+        + "- 本句与上一问完全无关时，忽略上一问按独立问题解析。\n"
+        + "\n用户问题：" + question + "\n只输出 JSON："
+    )
+    try:
+        result.attempted = True
+        data, result.elapsed = _ask_plan(prompt, cfg)
+        if not data:
+            result.error = "模型无输出或输出未通过校验"
+            return result
+        plan = _to_plan(data, cfg, roles, idx)
+        if plan is None or plan.intent == "out_of_scope":
+            result.error = "模型输出未通过校验"
+            return result
+        plan.raw = question
+        plan.notes.append("由本地模型辅助理解")
+        result.plan, result.used = plan, True
+    except Exception as exc:  # noqa: BLE001 - 追问失败必须回退规则承接
         result.error = f"{type(exc).__name__}: {exc}"[:120]
     return result
 
@@ -633,24 +874,13 @@ def fallback(
         return result
 
     idx = index or {}
-    from .vocab import prompt_text as _vocab_text
-    context = (
-        f"可选区县：{', '.join(idx.get('cities', [])[:30])}\n"
-        f"可选乡镇示例：{', '.join(idx.get('regions', [])[:40])}\n"
-        f"可选桥名示例：{', '.join(idx.get('names', [])[:80])}\n"
-        f"可选处置方案：{', '.join(idx.get('remedy_plans', [])[:20]) or '（无）'}\n"
-        "\n字段字典（口语词必须映射到下面的标准字段与标准值）：\n"
-        f"{_vocab_text()}\n"
-    )
-    prompt = SYSTEM_PROMPT + "\n" + context + "\n用户问题：" + question + "\n只输出 JSON："
+    prompt = SYSTEM_PROMPT + "\n" + _context_block(idx) + "\n用户问题：" + question + "\n只输出 JSON："
 
     try:
-        started = time.perf_counter()
         result.attempted = True
-        data = _ask_model(cfg, prompt)
-        result.elapsed = time.perf_counter() - started
+        data, result.elapsed = _ask_plan(prompt, cfg)
         if not data:
-            result.error = "模型无输出"
+            result.error = "模型无输出或输出未通过校验"
             return result
         plan = _to_plan(data, cfg, roles, idx)
         if plan is None:
@@ -661,5 +891,166 @@ def fallback(
         result.plan = plan
         result.used = True
     except Exception as exc:  # noqa: BLE001 - 兜底必须吞掉所有异常
+        result.error = f"{type(exc).__name__}: {exc}"[:120]
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Agent 主通道（2026-12-09）：意图理解 = 当前问题 + 完整对话历史 + schema 值域。
+#
+# 旧架构的缺陷：记忆只有「上一问快照」，且只在取反/没听懂时送模型。于是
+# 「2000年以后建的桥」→「其中混凝土的是哪些」这类**追加条件**的追问，
+# 规则层把本句当独立问题，历史条件整个丢失（答成全库 1076 座）。
+#
+# 本通道不做「上一问条件的机械拼接」——那是规则层永远穷举不完的。
+# 它把整段对话历史交给模型，由模型判断本轮是 追加/替换/取反/收窄/独立新问题，
+# 直接输出**合并后的完整计划**，再走与主通道同一套白名单校验。
+# ---------------------------------------------------------------------------
+
+AGENT_RULES = """【Agent 意图理解规则】
+你现在看到的不是孤立的一句话，而是一段对话。数据库查询计划必须反映用户的真实意图。
+
+1. 判断本轮与历史的关系，四选一：
+   - 追加（最常见）：本轮在历史结果上再加条件。「其中混凝土的」「这里面有问题的」
+     「那其中隐患程度严重的呢」→ 输出 = 历史条件 + 本轮新条件。
+   - 替换：明确换掉某个维度。「换成石拱桥」「改成醴陵市的」→ 该维度用新值，其余历史条件保留。
+   - 取反：排除某个值。「非混凝土的」「拱桥以外的」→ 字段填标准值并加进 negated。
+   - 独立新问题：与历史无关（换了话题、问的是别的东西）→ 忽略历史，只按本轮解析。
+
+2. 「其中 / 这里面 / 这些 / 它们 / 上面 / 刚才那批 / 上述」= 指向历史结果集，
+   必须把历史的筛选条件一起带上，**绝不能只按本轮字面查全库**。
+
+3. 输出必须是**合并后的完整条件**，不是增量。历史里已有的条件要显式重新填进 JSON
+   （例如历史是 build_year=2000 + build_year_op=gt，本轮追加混凝土，
+   就要同时输出 build_year、build_year_op 和 material）。
+
+4. intent 跟随本轮问法：本轮问「有哪些/哪些」= list，问「多少座」= count，
+   问「按XX分布」= group；本轮只是追加条件没改问法时，沿用历史的 intent。
+
+5. 拿不准本轮是否依赖历史时，倾向于**带上历史条件**（宁可窄一点，不要答成全库）。
+"""
+
+
+def agent_plan(
+    question: str,
+    history: Any,
+    cfg: Config,
+    roles: Roles,
+    index: dict[str, Any],
+) -> LLMResult:
+    """Agent 主通道：吃「当前问题 + 对话历史 + schema 值域」输出完整查询计划。
+
+    history 是 memory.Conversation（或任何有 render() 的对象）；无历史时退化成
+    单轮解析。模型不可用/输出非法时 used=False，由调用方回退规则层结果。
+    """
+    result = LLMResult()
+    if not cfg.llm_enabled or cfg.llm_provider == "none":
+        return result
+    if not _service_available(cfg):
+        result.error = "模型服务不可用"
+        return result
+
+    idx = index or {}
+    history_text = ""
+    try:
+        history_text = history.render() if history is not None else ""
+    except Exception:  # noqa: BLE001 - 记忆层异常不能阻断问答
+        history_text = ""
+
+    prompt = (
+        SYSTEM_PROMPT
+        + "\n" + _context_block(idx)
+        + "\n" + AGENT_RULES
+        + ("\n" + history_text if history_text else "\n【对话历史】无，本轮是会话第一问。\n")
+        + "\n用户本轮问题：" + question + "\n只输出 JSON："
+    )
+    try:
+        result.attempted = True
+        data, result.elapsed = _ask_plan(prompt, cfg)
+        if not data:
+            result.error = "模型无输出或输出未通过校验"
+            return result
+        plan = _to_plan(data, cfg, roles, idx)
+        if plan is None:
+            result.error = "模型输出未通过校验"
+            return result
+        plan.raw = question
+        plan.notes.append("由本地模型辅助理解")
+        result.plan, result.used = plan, True
+    except Exception as exc:  # noqa: BLE001 - 主通道异常必须可回退
+        result.error = f"{type(exc).__name__}: {exc}"[:120]
+    return result
+
+
+# ---------------------------------------------------------------------------
+# 质检层（ReAct-lite）：执行结果可疑时，带着执行反馈让模型重新规划一次。
+# 只在「0 行」和「口径与问题明显不符」两种情况下触发，不做全套多轮 ReAct
+# ——每问都跑两三轮模型会让延迟翻倍，收益不成比例。
+# ---------------------------------------------------------------------------
+
+QC_RULES = """【质检重规划】
+你上一次给出的查询计划执行后结果为空。请判断是条件过严、字段选错，还是确实没有数据。
+
+修正原则：
+- 如果是多个条件叠加导致过严（例如同时限定了年份和材料，但用户本意只要其中一个），
+  放宽最可能多余的那个条件后重新输出完整计划。
+- 如果字段选错，换成值域里更合适的字段或标准值。
+- 如果本意就是这些条件、库里确实没有，不要为了凑出数据而删条件：
+  保持原计划，调用方会如实告知「按该条件没有查到」。
+
+仍然只输出 JSON，格式与之前完全一致。
+"""
+
+
+def replan(
+    question: str,
+    history: Any,
+    previous_plan_text: str,
+    feedback: str,
+    cfg: Config,
+    roles: Roles,
+    index: dict[str, Any],
+) -> LLMResult:
+    """质检重规划：带着上一轮计划与执行反馈，让模型修正后重新输出完整计划。"""
+    result = LLMResult()
+    if not cfg.llm_enabled or cfg.llm_provider == "none":
+        return result
+    if not _service_available(cfg):
+        result.error = "模型服务不可用"
+        return result
+
+    idx = index or {}
+    history_text = ""
+    try:
+        history_text = history.render() if history is not None else ""
+    except Exception:  # noqa: BLE001
+        history_text = ""
+
+    prompt = (
+        SYSTEM_PROMPT
+        + "\n" + _context_block(idx)
+        + "\n" + AGENT_RULES
+        + ("\n" + history_text if history_text else "")
+        + f"\n用户本轮问题：{question}\n"
+        + f"你上一次输出的查询条件：{previous_plan_text or '（无）'}\n"
+        + f"执行反馈：{feedback}\n"
+        + "\n" + QC_RULES
+        + "\n只输出 JSON："
+    )
+    try:
+        result.attempted = True
+        data, result.elapsed = _ask_plan(prompt, cfg)
+        if not data:
+            result.error = "模型无输出或输出未通过校验"
+            return result
+        plan = _to_plan(data, cfg, roles, idx)
+        if plan is None:
+            result.error = "模型输出未通过校验"
+            return result
+        plan.raw = question
+        plan.notes.append("由本地模型辅助理解")
+        plan.notes.append("质检后重新规划")
+        result.plan, result.used = plan, True
+    except Exception as exc:  # noqa: BLE001
         result.error = f"{type(exc).__name__}: {exc}"[:120]
     return result

@@ -28,6 +28,8 @@ class QueryPlan:
     manager: str | None = None    # 管护联络人 / 负责人（来自 important_target）
     phone: str | None = None      # 手机号反查：以号码找管护联络人
     abandoned: bool | None = None  # 是否废弃（important_target 的「是否废弃」）
+    remedy_progress: str | None = None  # 整治进度：未启动/已启动/已完成（remedyProgress）
+    remedy_progress_negated: bool = False  # 整治进度取反（「整治进度不是未启动」）
     filters: list[Filter] = field(default_factory=list)
     group_by: str | None = None     # 语义层维度 ID（district / hidden_level ...）
     group_label: str = ""           # 维度中文名，仅用于回答文案
@@ -83,6 +85,8 @@ class QueryPlan:
                 bits.append("只看已废弃桥梁")
             elif self.abandoned is False:
                 bits.append("只看在用桥梁")
+        if self.remedy_progress:
+            bits.append(f"整治进度{'≠' if self.remedy_progress_negated else '='}{self.remedy_progress}")
         if self.manager:
             bits.append(f"管理人员={self.manager}")
         bits.extend(f.label for f in self.filters)
@@ -189,19 +193,42 @@ _GENERIC_BRIDGE_QUERY_RE = re.compile(
     r"^(查一下|查查|看一下|看看|找一下|查询|统计|列出|显示|帮我统计一下|帮我查一下|请查一下)?"
     r"(桥|桥梁)(有哪些|列表|清单|数据|记录)?$"
 )
+
+# 问句里的结构性/量词性词汇：去掉之后剩下的才是用户真正想筛的实义词。
+# 剩余实义词 ≥2 字而计划里却没有任何条件 = 规则没听懂，回答必须明说，
+# 绝不能静默按全库口径报数还装作精准回答（「年久失修的桥」→「共 1951 座」）。
+_BARE_NOISE_RE = re.compile(
+    r"[的了呢吗吧啊是在\?？!！，,。、\s]|"
+    r"一共有|共有|一共|总共|总计|目前|现在|当前|库里|系统里|数据里|本项目|项目里|里面|"
+    r"所有|全部|请|帮我|帮我查|查一下|查查|看看|看一下|统计|列出|显示|查询|"
+    r"有多少|有几|多少|几|座|条|个|哪些|什么|情况|信息|数量|总数|记录|数据|清单|列表|"
+    r"还有|桥梁|桥"
+)
+# 功能性单字：单独剩下时不构成用户想筛的条件
+_BARE_NOISE_SINGLE = set("还都就才再又也很挺太被把和跟与")
+
+
+def _unconsumed_words(question: str) -> str:
+    """去掉结构性词汇后剩余的实义词；空串说明问句本身就是在问全量。"""
+    text = _BARE_NOISE_RE.sub("", question)
+    # 剩下的全是功能单字（还/都/就…）时同样视为全量问法，不算未消化条件
+    if text and all(ch in _BARE_NOISE_SINGLE for ch in text):
+        return ""
+    return text
 _CONCEPT_EXPLAIN_RE = re.compile(r"((?:问题|隐患).{0,10}(?:异常)|(?:异常).{0,10}(?:问题|隐患)).{0,10}(?:区别|不同|区分|什么意思)")
 _HIDDEN_LEVEL_RE = re.compile(r"隐患等级\s*(?:为|是|等于|=)?\s*(\d+)")
 _REMEDY_PLAN_RE = re.compile(r"处置方案\s*(?:是|为|等于)?\s*([^的，,。]{2,12})")
 _REMEDY_VALUE_RE = re.compile(r"(拆除重建|加固|维修|封闭|限载|重建)(?:的)?(?:桥|桥梁|数量|有多少|几座)")
 _BUILD_YEAR_RE = re.compile(r"(?:建成年代|建成年份|建设年份|建于)\s*(?:为|是|等于|=)?\s*(\d{4})|(\d{4})年建成")
-_CREATED_YEAR_RE = re.compile(r"(20\d{2})年(?!建成|建成年|建设)")
+_CREATED_YEAR_RE = re.compile(r"(20\d{2})年(?!建|以后|之前|之后|后|前|以来)")
 # 属性值过滤：结构材料 / 结构类型 / 隐患程度。值域来自库内真实数据（白名单，防自由文本入 SQL）。
 # 「隐患程度为无」「结构材料是砖石」「结构类型为拱桥」这类问法必须走属性过滤，
 # 不能落进桥名模糊匹配——否则「砖石」会编辑距离匹配到某座真桥，答非所问。
 _ATTR_VALUE_RE = re.compile(
     r"(结构材料|材质|材料|结构类型|桥型|桥梁类型|结构形式|隐患程度|缺损程度|病害程度)"
     r"\s*(?:为|是|等于|=|:|：)?\s*"
-    r"(砖石|竹木|钢材|钢筋混凝土|混合|拱桥|梁桥|其他|无)"
+    # 值域：材料/类型 + 隐患程度（长词在前，防止「轻微缺损」被「轻微」截走）
+    r"(轻微缺损|轻度缺损|中度缺损|中等缺损|严重缺损|重度缺损|钢筋混凝土|砖石|竹木|钢材|混合|拱桥|梁桥|小缺损|大缺损|轻微|轻度|中度|中等|严重|重度|其他|其它|无)"
 )
 # 值前置写法：「砖石结构的桥梁」
 _MATERIAL_PREFIX_RE = re.compile(r"(砖石|竹木|钢材|钢筋混凝土|混合)结构")
@@ -224,6 +251,13 @@ _NAV_RE = re.compile(r"导航|带我去|带我到|怎么去|怎么走|路线怎�
 # 顺序反了会把「未废弃」判成废弃）
 _ABANDONED_NO_RE = re.compile(r"在用|使用中|未废弃|未弃用|未停用|通行中|仍?在使用")
 _ABANDONED_YES_RE = re.compile(r"废弃|弃用|停用|报废")
+# 整治进度：「还没有整治的桥梁」这类问法。注意与问题口径区分——
+# 「需要整治/待整治」是"有问题"，这里只收明确的进度词
+_REMEDY_PROGRESS_RES = {
+    "未启动": re.compile(r"还没[有整治]*整治|没[有]?整治|未整治|未启动|没启动|尚未整治|还没[有]?修|没[有]?修过"),
+    "已完成": re.compile(r"已完成|整治完成|完成整治|已整治|整治完了|已修好|修好了"),
+    "已启动": re.compile(r"已启动|在整治|整治中|正在整治|整治进行中"),
+}
 _VAGUE_ACTION_RE = re.compile(r"统计|查询|查一下|查查|看一下|找一下")
 
 # 像地名但索引里没有，说明用户问了个不存在的地方。
@@ -354,13 +388,33 @@ def _clean_person_name(raw: str) -> str | None:
     return name
 
 
-def _extract_manager_name(q: str) -> str | None:
-    """从“某人管理/负责哪些桥梁”类问句里提取人名；提取不到就返回 None。"""
+def _extract_manager_name(q: str, index: dict[str, Any] | None = None) -> str | None:
+    """从“某人管理/负责哪些桥梁”类问句里提取人名；提取不到就返回 None。
+
+    人名必须命中训练索引里的真实管护人（精确命中，或唯一一个编辑距离=1 的
+    近似命中以容忍错别字）。索引里查无此人时返回 None——问句里的
+    「XX维护/XX负责」短语多半是动词搭配被误抓（如「需要维护的桥」抓出
+    「需要」），宁可交给后面的模型兜底重新理解，也不能带着假人名查库报 0。
+    """
+    managers = (index or {}).get("managers") or []
+    saw_name = False
     for pattern in (_MANAGER_OF_BRIDGE_RE, _MANAGER_BRIDGE_IS_RE, _MANAGER_IS_OF_BRIDGE_RE):
         for match in pattern.finditer(q):
             name = _clean_person_name(match.group("name"))
-            if name:
+            if not name:
+                continue
+            saw_name = True
+            if not managers:
+                # 索引缺失（未训练）时保持旧行为，仅做泛词过滤
                 return name
+            if name in managers:
+                return name
+            candidates = [m for m in managers if isinstance(m, str) and m and _levenshtein(name, m) == 1]
+            if len(candidates) == 1:
+                return candidates[0]
+    if saw_name and managers:
+        # 问句里有人名短语但索引里对不上：不是真的人在管桥
+        return None
     return None
 
 
@@ -436,6 +490,29 @@ _METRIC_INHERIT_GUARDS = (
     _ATTR_VALUE_RE, _MATERIAL_PREFIX_RE, _BUILD_YEAR_RE, _CREATED_YEAR_RE, _COORD_RE,
 )
 
+# 取反/排除类问法（「非混凝土的呢」「拱桥以外的桥」「不是梁桥」）：
+# 规则层不做取反语义的穷举——谁也穷举不完。策略：
+#   模型在线 → 交模型基于上一问条件重理解（negated 字段）；
+#   模型离线 → 由 _apply_context 做确定性的"继承并取反"兜底。
+# 注意排除「非常/非凡」，且不收「排除异常」（那是异常口径的正常问法）。
+CONTRAST_RE = re.compile(r"非(?!常|凡)|不是|不属于|除了|除.{0,8}(?:之)?外|以外")
+
+
+def _invert_filter(f: Filter) -> Filter | None:
+    """把一个筛选条件取反（补集语义，含 NULL）。
+
+    (expr) = %s      -> (expr) IS DISTINCT FROM %s（等值取反，NULL 也算"不是"）
+    其他（LIKE 等）  -> NOT ((expr))
+    """
+    sql = f.sql.strip()
+    if "= %s" in sql:
+        return Filter(
+            sql.replace("= %s", " IS DISTINCT FROM %s", 1),
+            f.params,
+            f.label.replace("=", "≠", 1),
+        )
+    return Filter(f"NOT ({sql})", f.params, f"非（{f.label}）")
+
 # 能作为上下文承接的实体筛选标签
 _ENTITY_FILTER_LABELS = ("桥梁名称", "桥梁编号", "区域=", "地区=", "城市=", "乡镇含")
 
@@ -458,6 +535,8 @@ def snapshot(plan: QueryPlan) -> dict[str, Any] | None:
         "anomaly": plan.anomaly,
         "manager": plan.manager,
         "abandoned": plan.abandoned,
+        "remedy_progress": plan.remedy_progress,
+        "remedy_progress_negated": plan.remedy_progress_negated,
         "group_by": plan.group_by,
         "group_label": plan.group_label,
         # 已知必空的地名占位（1 = 0）不该被继承
@@ -480,6 +559,7 @@ def _apply_context(plan: QueryPlan, ctx: dict[str, Any], q: str) -> QueryPlan | 
         or ctx.get("review") is not None
         or bool(ctx.get("manager"))
         or ctx.get("abandoned") is not None
+        or ctx.get("remedy_progress") is not None
     )
     has_ctx_entity = bool(ctx.get("filters"))
     if not has_ctx_metric and not has_ctx_entity:
@@ -499,6 +579,28 @@ def _apply_context(plan: QueryPlan, ctx: dict[str, Any], q: str) -> QueryPlan | 
     if ctx.get("manager"):
         residual = residual.replace(ctx["manager"], "")
     pure_echo = not residual.strip()
+
+    # 取反型追问（「非混凝土的呢」「拱桥以外的」）：继承上一问条件，并把
+    # 本句点名的那条取反（补集语义）。模型在线时通常已在 plan_with_context
+    # 里处理过；这里是模型不可用时的确定性兜底，保证行为一致。
+    contrast_core = CONTRAST_RE.sub("", residual).replace("的", "").strip()
+    if CONTRAST_RE.search(residual) and has_ctx_entity and contrast_core:
+        inverted: list[Filter] = []
+        kept: list[Filter] = []
+        for f in ctx["filters"]:
+            vals = [str(p).strip("%") for p in f.params if len(str(p).strip("%")) >= 2]
+            hit = any(v and (v in contrast_core or contrast_core in v) for v in vals)
+            inv = _invert_filter(f) if hit else None
+            (inverted if inv else kept).append(inv or f)
+        if inverted:
+            plan.filters.extend(kept + inverted)
+            if plan.intent in {"need_bridge", "need_topic", "out_of_scope", "detail"}:
+                plan.intent = "count" if ctx.get("intent") == "count" else "list"
+            if _SHOW_ALL_RE.search(q):
+                plan.limit = 2000
+            plan.notes.append("已按本句把上一问条件取反")
+            return plan
+
     # 追问名单（「分别叫什么」「都有哪些」）：上一问是统计数量，本句要的是名字清单
     wants_names = bool(_NAMES_TAIL_RE.search(residual or q))
 
@@ -509,6 +611,7 @@ def _apply_context(plan: QueryPlan, ctx: dict[str, Any], q: str) -> QueryPlan | 
         and plan.anomaly is None
         and plan.review is None
         and plan.abandoned is None
+        and plan.remedy_progress is None
         and not _METRIC_INHERIT_BLOCK_RE.search(residual)
         and not any(rx.search(residual) for rx in _METRIC_INHERIT_GUARDS)
     ):
@@ -516,6 +619,8 @@ def _apply_context(plan: QueryPlan, ctx: dict[str, Any], q: str) -> QueryPlan | 
         plan.anomaly = ctx.get("anomaly")
         plan.review = ctx.get("review")
         plan.abandoned = ctx.get("abandoned")
+        plan.remedy_progress = ctx.get("remedy_progress")
+        plan.remedy_progress_negated = bool(ctx.get("remedy_progress_negated"))
         changed = True
 
     own_conditions = bool(plan.filters) or bool(plan.manager)
@@ -525,6 +630,25 @@ def _apply_context(plan: QueryPlan, ctx: dict[str, Any], q: str) -> QueryPlan | 
         # 「那管理人员呢」这类问法原本因缺桥名被反问，承接后就能直接查
         if plan.intent in {"need_bridge", "need_topic"}:
             plan.intent = "detail" if ctx.get("intent") == "detail" else "list"
+        changed = True
+
+    # 「那石峰区呢」＝换个实体沿用上一问的问法（上一问清单，本句也要清单）。
+    # 本句除了新实体没有其他语义时，意图跟随上一问。
+    swap_residual = residual
+    for f in plan.filters:
+        for p in f.params:
+            text = str(p).strip("%")
+            if len(text) >= 2:
+                swap_residual = swap_residual.replace(text, "")
+    if (
+        has_ctx_entity
+        and has_new_entity
+        and plan.intent in {"detail", "need_bridge", "need_topic"}
+        and ctx.get("intent") in {"list", "count", "group", "detail"}
+        and not swap_residual.strip()
+        and not _METRIC_INHERIT_BLOCK_RE.search(residual)
+    ):
+        plan.intent = ctx["intent"]
         changed = True
 
     # 纯省略句（「它呢」「还有呢」）：意图也沿用上一问；
@@ -612,7 +736,7 @@ def _is_related(q: str, index: dict[str, Any] | None) -> bool:
         return True
     if _DOMAIN_STATUS_METRIC_RE.search(q) or _DOMAIN_METRIC_STATUS_RE.search(q):
         return True
-    if _extract_manager_name(q):
+    if _extract_manager_name(q, index):
         return True
     # 语义层维度词（乡镇 / 隐患等级 / 结构类型…）+ 统计意图：
     # 只要有一个维度是桥梁专属的（结构类型/隐患程度/整治进度…）就算本项目；
@@ -731,7 +855,7 @@ def _parse_rules(
 
     # 2.5) 管理人员 / 负责人：如「凌新辉管理了哪些桥梁」。
     # 人名走参数绑定，不依赖桥名索引，否则查不到的人会被误当成泛问返回全量记录。
-    manager_name = _extract_manager_name(q)
+    manager_name = _extract_manager_name(q, index)
     if manager_name:
         plan.manager = manager_name
         # “某人管理的桥梁有什么问题”是筛问题，不是查单座桥详情
@@ -746,6 +870,12 @@ def _parse_rules(
         plan.abandoned = False
     elif _ABANDONED_YES_RE.search(q):
         plan.abandoned = True
+
+    # 整治进度过滤：remedyProgress（未启动/已启动/已完成）
+    for progress_value, rx in _REMEDY_PROGRESS_RES.items():
+        if rx.search(q):
+            plan.remedy_progress = progress_value
+            break
 
     # 属性值过滤（结构材料/结构类型/隐患程度）与坐标定位：
     # 必须在桥名匹配之前——「拱桥」本身是一座真桥的名称、「砖石」会被模糊匹配
@@ -762,6 +892,10 @@ def _parse_rules(
             attr_val = ("material", m.group(1), "结构材料")
     if attr_val and json_ok:
         key, val, dim_label = attr_val
+        # 隐患程度的口语值（严重/中度…）经字段字典归一到标准值（严重缺损/中度缺损）
+        if key == "hiddenDegree":
+            from .vocab import normalize as _norm_deg
+            val = _norm_deg(val, "hidden_degree") or val
         plan.filters.append(Filter(f"({json_col} ->> '{key}') = %s", (val,), f"{dim_label}={val}"))
         # 用户已用字段值表达了口径，隐含的「隐患」字样不能再叠加 hiddenLevel 口径
         if key == "hiddenDegree":
@@ -791,12 +925,22 @@ def _parse_rules(
     idx = index or {}
     name = _longest_match(q, idx.get("names", []))
     code = _longest_match(q, idx.get("codes", []))
+    # 取反语境中的实体词不当桥名：「拱桥以外的桥梁」里「拱桥」既是桥名也是
+    # 结构类型值，紧跟在取反词前后时是排除语义，交给模型按字段取反处理
+    if name and CONTRAST_RE.search(q):
+        pos = q.find(name)
+        after = q[pos + len(name): pos + len(name) + 4]
+        before = q[:pos]
+        if (pos > 0 and re.search(r"(?:非|不是|不属于|除了?|以外)\s*$", before)) or after.startswith(("以外", "之外")):
+            name = None
     if attr_val or coord_val:
         name = None  # 属性/坐标过滤优先，禁止同名桥干扰（如桥名就叫「拱桥」）
     # 容忍错别字：鸭颇桥 -> 鸭婆桥。但“查一下桥”“最近10座”这类不能误匹配到桥名
     if (
         not name and not code and "桥" in q
         and plan.intent not in {"count", "group"}
+        and plan.remedy_progress is None  # 带整治进度的问句是筛选统计，不是找某座桥
+        and not CONTRAST_RE.search(q)  # 取反问句是筛选统计，模糊桥名极易误伤（拱桥以外→拱桥2）
         and not _GENERIC_BRIDGE_QUERY_RE.fullmatch(q)
         and not re.search(r"\d", q)
         and not attr_val and not coord_val
@@ -897,7 +1041,16 @@ def _parse_rules(
     if remedy and json_ok and not re.search(
         r"什么|哪些|怎么|如何|情况|有没有|没有|统计|分组|分布|数量|多少|占比|排行|排名", remedy
     ):
-        plan.filters.append(Filter(f"({json_col} ->> 'remedyPlan') LIKE %s", (f"%{remedy}%",), f"处置方案含“{remedy}”"))
+        # 方案值必须经字段字典归一并落在白名单里（与模型路径同一道闸），
+        # 否则「处置方案是加宽的桥」会造出 LIKE %加宽% 的假条件，自信地查 0 座
+        from .vocab import normalize as _norm_remedy
+        std_remedy = _norm_remedy(remedy, "remedy_plan")
+        allowed = (index or {}).get("remedy_plans") or []
+        if std_remedy and (not allowed or std_remedy in allowed):
+            plan.filters.append(Filter(f"({json_col} ->> 'remedyPlan') LIKE %s", (f"%{std_remedy}%",), f"处置方案={std_remedy}"))
+        elif std_remedy is None and remedy in allowed:
+            plan.filters.append(Filter(f"({json_col} ->> 'remedyPlan') LIKE %s", (f"%{remedy}%",), f"处置方案含“{remedy}”"))
+        # 映射不上白名单的值一律丢弃：剩下的实义词交给裸查守卫/模型兜底
 
     m = _BUILD_YEAR_RE.search(q)
     build_year = (m.group(1) or m.group(2)) if m else None
@@ -986,11 +1139,43 @@ def parse(
     """
     q_norm = _normalize(question)
     if context is not None and _is_followup(q_norm):
+        # 「显示全部」只在上一问是列表时才有意义（把截断的清单放开）。
+        # 上一问是统计/分组时无清单可放开，必须明说，不能掉进范围外闲聊。
+        if _SHOW_ALL_RE.search(q_norm) and context.get("intent") != "list":
+            plan = QueryPlan(raw=question)
+            plan.intent = "need_topic"
+            plan.notes.append(
+                "上一问是统计结果，没有可展开的桥梁清单。"
+                "请先列出桥梁（例如「醴陵市的桥梁有哪些」），再说「显示全部」。"
+            )
+            return plan
         # 先不触发「范围外问模型」，看看能不能承接上一问
         plan = _parse_rules(question, cfg, roles, index, allow_unknown_model=False)
+        # 追问语境升级：取反/修正型追问（「非混凝土的呢」「拱桥以外的」）
+        # 与规则没听懂的追问，交给模型带着上一问条件重理解；
+        # 「显示全部」「它呢」这类纯机械承接保持确定性路径，不多花模型调用。
+        from .llm import needs_fallback as _needs_fb, plan_with_context
+
+        residual = _FOLLOWUP_STRIP_RE.sub("", q_norm).strip()
+        mechanical = bool(_SHOW_ALL_RE.search(q_norm)) or not residual
+        if (
+            not mechanical
+            and (CONTRAST_RE.search(q_norm) or _needs_fb(plan))
+            and cfg.llm_enabled
+        ):
+            cc = plan_with_context(question, context, cfg, roles, index)
+            _record_llm(plan, cc)
+            if cc.used and cc.plan is not None:
+                return cc.plan
         merged = _apply_context(plan, context, q_norm)
         if merged is not None:
             return merged
+        if CONTRAST_RE.search(q_norm):
+            # 取反型追问但上一问没有可取反的条件（模型离线且上一问也没解析出
+            # 条件）：明说，不能丢给范围外拒答
+            plan.intent = "need_topic"
+            plan.notes.append("上一问没有可取反的筛选条件；请直接说明想要的口径，例如「隐患程度为轻微缺损的桥梁有哪些」。")
+            return plan
         # 上一问没有可承接的要素，按正常流程重新解析
     plan = _parse_rules(question, cfg, roles, index)
     from .llm import fallback, has_manager_filter, has_named_bridge
@@ -1044,5 +1229,30 @@ def parse(
     ):
         plan.intent = "need_topic"
         plan.notes.append("规则与模型均未能识别")
+
+    # 裸查守卫：计划里没有任何条件，问句却还有 ≥2 字实义词没被消化
+    # （如「年久失修的桥」「快塌了的桥」）。不管模型是在线没帮上忙还是离线，
+    # 都必须把「没听懂」明说，不能拿着全库数字冒充精准回答。
+    # 纯全量问法（「一共有多少座桥梁」）去掉结构词后为空，不受影响。
+    unconsumed = _unconsumed_words(q_norm)
+    if (
+        not fb.used
+        and unconsumed
+        and len(unconsumed) >= 2
+        and plan.intent in {"list", "count"}
+        and not plan.filters
+        and plan.problem is None
+        and plan.anomaly is None
+        and plan.review is None
+        and not plan.manager
+        and plan.abandoned is None
+        and plan.remedy_progress is None
+        and not plan.group_by
+        and not _GENERIC_BRIDGE_QUERY_RE.search(q_norm)
+    ):
+        plan.notes.append(
+            f"未能识别条件「{unconsumed}」，以下为全部桥梁统计；"
+            f"可以换个说法，例如「隐患程度为轻微缺损的桥梁有哪些」。"
+        )
 
     return plan

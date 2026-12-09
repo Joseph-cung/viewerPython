@@ -24,7 +24,8 @@ from .db import (
 )
 from .demo import create_demo_session
 from .engine import run_query
-from .llm import chat_reply, fallback, fallback_unknown
+from .llm import agent_plan, chat_reply, fallback, fallback_unknown, replan
+from .memory import Conversation, Turn
 from .nlp import NEED_TOPIC_REPLY, is_related, ordinal_nav, parse, snapshot
 
 # 规则和模型都没听懂时的反问，不再返回「没有找到符合条件的桥梁」
@@ -44,17 +45,48 @@ def _locked_entity(plan) -> bool:
     return any(any(key in f.label for key in _LOCK_LABELS) for f in plan.filters)
 
 
-def _is_bare_list(plan) -> bool:
-    """规则只给了一个没有任何约束的列表，等于没听懂。"""
-    return (
-        plan.intent == "list"
-        and not plan.filters
-        and plan.problem is None
-        and plan.anomaly is None
-        and plan.review is None
-        and not plan.manager
-        and not plan.group_by
-    )
+# 机械承接：语义无歧义、不需要理解历史就能确定怎么做的追问。
+# 这类问题保持确定性规则路径，送模型只会增加延迟和出错面。
+_MECHANICAL_RE = re.compile(
+    r"^\s*(?:显示全部|全部显示|列出全部|全部列出|全都要看|还有吗|还有没有|继续|下一页|再列)\s*[?？]?\s*$"
+)
+
+
+def _is_mechanical_followup(question: str) -> bool:
+    """判断是否纯机械承接（「显示全部」这类），这类不需要 Agent 重新理解。"""
+    return bool(_MECHANICAL_RE.match(question or ""))
+
+
+# 明确指向历史结果集的信号：出现这些词说明本轮是在上一轮结果上继续筛，
+# 必须让 Agent 带着历史理解，光看本句字面必然答错（「其中混凝土的」查成全库）。
+_HISTORY_REF_RE = re.compile(
+    r"其中|这里面?|这些|它们|上面|刚才|上述|那批|里面|当中|之中"
+    r"|^那.{1,14}呢[?？]?$"          # 「那石拱桥呢」：省略主语换/加条件
+    r"|^.{1,14}的呢[?？]?$"           # 「混凝土的呢」
+    r"|非(?!常|凡)|不是|不属于|除了|以外"  # 取反类
+)
+
+
+def _needs_history(question: str, plan) -> bool:
+    """本轮是否依赖对话历史。
+
+    只有带指代/追加/取反信号的追问才交给 Agent；独立新问题（「醴陵市的桥梁有哪些」
+    「各乡镇的隐患程度分布」）保持规则层结果——模型判断"是否与历史相关"并不可靠，
+    让它接管会把无关的历史条件混进来（实测把年份条件带进了独立问题）。
+    """
+    q = (question or "").strip()
+    if not q:
+        return False
+    if _HISTORY_REF_RE.search(q):
+        return True
+    # 规则层没解析出任何条件（裸计划）且问句有实义词：可能是省略式追问
+    from .nlp import _unconsumed_words
+
+    if plan.intent in {"list", "count"} and not plan.filters and plan.problem is None \
+            and plan.anomaly is None and plan.review is None and not plan.manager \
+            and not plan.group_by and len(_unconsumed_words(q)) >= 2:
+        return True
+    return False
 
 
 def format_error(exc: Exception) -> str:
@@ -76,16 +108,23 @@ class Session:
     context: dict[str, Any] | None = None
     # 最近一次列表回答的桥名顺序，供「导航到第3个桥」承接
     last_list: list[str] | None = None
+    # 对话历史（Agent 意图理解的输入之一）：每轮记 问题/查询计划/结果摘要。
+    # 规则层的单快照承接解决不了「其中混凝土的是哪些」这类追加条件追问，
+    # 必须让模型看到完整历史才能得出真实意图。
+    history: Conversation | None = None
 
-    def resolve(self, question: str, context: dict[str, Any] | None = None) -> dict:
-        """解析 + 执行，含大模型兜底、多轮承接与可见标记。
+    def resolve(self, question: str, context: dict[str, Any] | None = None,
+                history: Conversation | None = None) -> dict:
+        """解析 + 执行，含 Agent 意图理解、质检重规划、多轮承接与可见标记。
 
         命令行的 ask、网页的 /api/ask 都必须走这一条路径，
         否则「模型兜底」只在一处生效，另一处仍然是纯 SQL。
-        context 不传时使用 Session 自己的记忆（命令行长会话）。
+        context / history 不传时使用 Session 自己的记忆（命令行长会话）。
         """
         started = time.perf_counter()
         ctx = context if context is not None else self.context
+        hist = history if history is not None else (self.history or Conversation())
+        self.history = hist
         ord_flag, ord_val = ordinal_nav(question, self.last_list)
         if ord_flag == 1:
             question = ord_val
@@ -116,9 +155,78 @@ class Session:
                 "notes": list(plan.notes),
                 "context": self.context,
                 "last_list": self.last_list,
+                "history": hist.to_list(),
+                "qc_used": False,
             }
+        # -------------------------------------------------------------------
+        # Agent 主通道：只要有对话历史且本轮不是纯机械承接，就让模型基于
+        # 「问题 + 完整历史 + schema 值域」重新给出完整计划。
+        #
+        # 为什么不能只靠规则承接：规则只会「把上一问快照搬过来」，遇到
+        # 「其中混凝土的是哪些」这种追加条件，本句被当独立问题解析，
+        # 历史条件整个丢掉 → 答成全库。追加/替换/取反/收窄的组合无穷无尽，
+        # 只有让模型看到完整历史才能得出真实意图。
+        #
+        # 机械承接（「显示全部」「还有吗」「导航到第N座」）保持确定性路径：
+        # 它们语义无歧义，送模型只会增加延迟和出错面。
+        # -------------------------------------------------------------------
+        agent_used = False
+        if (
+            len(hist) > 0
+            and self.cfg.llm_enabled
+            and ord_flag != 1
+            and plan.intent not in {"identity", "explain", "read_only", "navigation"}
+            and not _is_mechanical_followup(question)
+            and _needs_history(question, plan)
+        ):
+            ap = agent_plan(question, hist, self.cfg, self.roles, self.index)
+            plan.model_attempted = plan.model_attempted or ap.attempted
+            plan.model_elapsed += ap.elapsed
+            if ap.error:
+                plan.model_error = ap.error
+            if ap.used and ap.plan is not None:
+                ap.plan.model_attempted = plan.model_attempted
+                ap.plan.model_elapsed = plan.model_elapsed
+                ap.plan.model_error = plan.model_error
+                plan = ap.plan
+                agent_used = True
+
         result = run_query(self.conn, plan, self.cfg, self.roles, dialect=self.dialect)
-        model_used = "由本地模型辅助理解" in "；".join(plan.notes)
+        model_used = agent_used or "由本地模型辅助理解" in "；".join(plan.notes)
+
+        # -------------------------------------------------------------------
+        # 质检层（ReAct-lite）：Agent 给出的计划查出 0 行时，先别急着回「没找到」。
+        # 多条件叠加最容易过严（年份+材料+隐患程度一起上），带着执行反馈让模型
+        # 判断是条件过严/字段选错，还是库里确实没有。只重规划一次，避免延迟翻倍。
+        # -------------------------------------------------------------------
+        qc_used = False
+        if (
+            agent_used
+            and not result["rows"]
+            and self.cfg.llm_enabled
+            and plan.intent in {"count", "list", "group"}
+            and not plan.empty_hint
+        ):
+            feedback = (
+                f"按条件「{plan.describe(include_intent=False) or '无'}」查询，"
+                "结果为空（0 行）。请判断是条件叠加过严、字段选错，还是确实没有数据。"
+            )
+            rp = replan(question, hist, plan.describe(), feedback, self.cfg, self.roles, self.index)
+            plan.model_attempted = plan.model_attempted or rp.attempted
+            plan.model_elapsed += rp.elapsed
+            if rp.error:
+                plan.model_error = rp.error
+            if rp.used and rp.plan is not None:
+                candidate = run_query(self.conn, rp.plan, self.cfg, self.roles, dialect=self.dialect)
+                rp.plan.model_attempted = plan.model_attempted
+                rp.plan.model_elapsed = plan.model_elapsed
+                rp.plan.model_error = plan.model_error
+                # 重规划有结果才采纳；仍然为空说明确实没有，保留原计划如实告知
+                if candidate["rows"]:
+                    plan, result = rp.plan, candidate
+                    qc_used = True
+                else:
+                    plan.notes.append("质检复核：按该条件确实没有数据")
 
         # 规则给出了空结果、又没锁定任何实体、也不是「已知为空」（如地名不存在）：
         # 说明它很可能没听懂，按最初的设计交给大模型再理解一次。
@@ -187,6 +295,8 @@ class Session:
 
         if chat_used:
             route = "chat"
+        elif qc_used:
+            route = "qc"
         elif model_used:
             route = "llm"
         elif plan.intent == "identity":
@@ -219,6 +329,40 @@ class Session:
         new_ctx = snapshot(plan)
         if new_ctx is not None:
             self.context = new_ctx
+
+        # -------------------------------------------------------------------
+        # 写入对话历史：这一轮问了什么、实际按什么条件查的、查到了多少。
+        # 下一轮的 Agent 意图理解靠它判断「其中混凝土的」是在追加条件。
+        # 结果摘要要带真实总数和桥名样本，模型才知道"这些桥"指的是哪一批。
+        # -------------------------------------------------------------------
+        turn_total: int | None = None
+        turn_samples: list[str] = []
+        if result["rows"]:
+            cols = result["columns"]
+            if plan.intent == "count":
+                turn_total = int(result["rows"][0][0] or 0)
+            elif "total_count" in cols:
+                try:
+                    turn_total = int(result["rows"][0][cols.index("total_count")] or 0)
+                except (ValueError, IndexError, TypeError):
+                    turn_total = len(result["rows"])
+            else:
+                turn_total = len(result["rows"])
+            name_key = next((k for k in ("name", "bridge_name", "title") if k in cols), None)
+            if name_key:
+                ni = cols.index(name_key)
+                turn_samples = [
+                    str(r[ni]).split(" ")[0] for r in result["rows"][:5] if str(r[ni]).strip()
+                ]
+        hist.add(Turn(
+            question=question,
+            plan_text=plan.describe(include_intent=False),
+            intent=plan.intent,
+            snapshot=new_ctx,
+            total=turn_total,
+            samples=turn_samples,
+            route=route,
+        ))
 
         # 导航意图：从查询结果提取坐标，供前端渲染「导航」按钮（腾讯地图 URI）
         navigation = None
@@ -280,6 +424,8 @@ class Session:
             "notes": [n for n in plan.notes if n != "由本地模型辅助理解"],
             "context": new_ctx,
             "last_list": self.last_list,
+            "history": hist.to_list(),
+            "qc_used": qc_used,
         }
 
     def ask(self, question: str, verbose: bool = False) -> str:

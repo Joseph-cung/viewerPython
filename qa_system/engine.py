@@ -100,6 +100,11 @@ def _base_conditions(plan: QueryPlan, cfg: Config, roles: Roles) -> tuple[list[s
             where.append(f"({condition})")
             params.extend(extra)
 
+    if plan.remedy_progress and roles.json_column:
+        op = " IS DISTINCT FROM " if plan.remedy_progress_negated else " = "
+        where.append(f"({roles.json_column} ->> 'remedyProgress'){op}%s")
+        params.append(plan.remedy_progress)
+
     for item in plan.filters:
         where.append(f"({item.sql})")
         params.extend(item.params)

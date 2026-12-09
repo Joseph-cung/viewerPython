@@ -1,0 +1,6136 @@
+{
+ "public.quick_reporting": {
+  "table": "public.quick_reporting",
+  "columns": [
+   {
+    "column": "id",
+    "data_type": "text",
+    "skipped": true
+   },
+   {
+    "column": "report_code",
+    "total_rows": 1951,
+    "distinct": 1951,
+    "nulls": 0,
+    "values": null,
+    "range": [
+     "NCQLCN0800010001398",
+     "NCQLCN0800090003352"
+    ],
+    "data_type": "text"
+   },
+   {
+    "column": "title",
+    "total_rows": 1951,
+    "distinct": 1934,
+    "nulls": 0,
+    "values": null,
+    "range": [
+     "0605枧冲口大桥 农桥核查",
+     "（伏星桥）许家山组三坝桥 农桥核查"
+    ],
+    "data_type": "text"
+   },
+   {
+    "column": "project_code",
+    "data_type": "text",
+    "skipped": true
+   },
+   {
+    "column": "address",
+    "total_rows": 1951,
+    "distinct": 109,
+    "nulls": 0,
+    "values": [
+     {
+      "value": "攸县坪阳庙乡",
+      "count": 95
+     },
+     {
+      "value": "攸县槚山乡",
+      "count": 66
+     },
+     {
+      "value": "攸县皇图岭镇",
+      "count": 63
+     },
+     {
+      "value": "醴陵市均楚镇",
+      "count": 63
+     },
+     {
+      "value": "炎陵县垄溪乡",
+      "count": 62
+     },
+     {
+      "value": "攸县酒埠江镇",
+      "count": 58
+     },
+     {
+      "value": "攸县湖南坳乡",
+      "count": 58
+     },
+     {
+      "value": "醴陵市浦口镇",
+      "count": 54
+     },
+     {
+      "value": "攸县菜花坪镇",
+      "count": 48
+     },
+     {
+      "value": "茶陵县平水镇",
+      "count": 43
+     },
+     {
+      "value": "攸县石羊塘镇",
+      "count": 42
+     },
+     {
+      "value": "茶陵县腰陂镇",
+      "count": 42
+     },
+     {
+      "value": "茶陵县浣溪镇",
+      "count": 42
+     },
+     {
+      "value": "茶陵县严塘镇",
+      "count": 41
+     },
+     {
+      "value": "炎陵县沔渡镇",
+      "count": 39
+     }
+    ],
+    "truncated": true,
+    "data_type": "text"
+   },
+   {
+    "column": "center",
+    "data_type": "text",
+    "skipped": true
+   },
+   {
+    "column": "status",
+    "total_rows": 1951,
+    "distinct": 0,
+    "nulls": 1951,
+    "values": [],
+    "data_type": "text"
+   },
+   {
+    "column": "level",
+    "total_rows": 1951,
+    "distinct": 0,
+    "nulls": 1951,
+    "values": [],
+    "data_type": "text"
+   },
+   {
+    "column": "type",
+    "total_rows": 1951,
+    "distinct": 0,
+    "nulls": 1951,
+    "values": [],
+    "data_type": "text"
+   },
+   {
+    "column": "region",
+    "total_rows": 1951,
+    "distinct": 0,
+    "nulls": 1951,
+    "values": [],
+    "data_type": "text"
+   },
+   {
+    "column": "review",
+    "total_rows": 1951,
+    "distinct": 2,
+    "nulls": 0,
+    "values": [
+     {
+      "value": "2",
+      "count": 1637
+     },
+     {
+      "value": "1",
+      "count": 314
+     }
+    ],
+    "data_type": "integer"
+   },
+   {
+    "column": "created_at",
+    "total_rows": 1951,
+    "distinct": 1951,
+    "nulls": 0,
+    "values": null,
+    "range": [
+     "2026-11-19 10:40:34.409802",
+     "2026-11-20 11:22:39.364724"
+    ],
+    "data_type": "timestamp without time zone"
+   }
+  ],
+  "fields_json": [
+   {
+    "key": "abandoned",
+    "total_rows": 1951,
+    "filled": 1951,
+    "nulls": 0,
+    "distinct": 1,
+    "values": [
+     {
+      "value": "否",
+      "count": 1951
+     }
+    ]
+   },
+   {
+    "key": "bridgeCode",
+    "total_rows": 1951,
+    "filled": 1951,
+    "nulls": 0,
+    "distinct": 1951,
+    "range": [
+     "LKQNQ37",
+     null
+    ],
+    "values": [
+     {
+      "value": "LKQNQ37",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ38",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ39",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ40",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ41",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ44",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ42",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ43",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ45",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ47",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ46",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ49",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ48",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ50",
+      "count": 1
+     },
+     {
+      "value": "LKQNQ51",
+      "count": 1
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "bridgeName",
+    "total_rows": 1951,
+    "filled": 1951,
+    "nulls": 0,
+    "distinct": 1934,
+    "range": [
+     "同心桥",
+     null
+    ],
+    "values": [
+     {
+      "value": "同心桥",
+      "count": 3
+     },
+     {
+      "value": "老湾桥",
+      "count": 2
+     },
+     {
+      "value": "龙潭桥",
+      "count": 2
+     },
+     {
+      "value": "新坝桥",
+      "count": 2
+     },
+     {
+      "value": "龙里屋桥",
+      "count": 2
+     },
+     {
+      "value": "高陂桥",
+      "count": 2
+     },
+     {
+      "value": "胜利桥",
+      "count": 2
+     },
+     {
+      "value": "老屋桥",
+      "count": 2
+     },
+     {
+      "value": "黄塘村岱上组桥",
+      "count": 2
+     },
+     {
+      "value": "人行桥",
+      "count": 2
+     },
+     {
+      "value": "新屋组桥",
+      "count": 2
+     },
+     {
+      "value": "新村桥",
+      "count": 2
+     },
+     {
+      "value": "将军桥",
+      "count": 2
+     },
+     {
+      "value": "老屋组桥",
+      "count": 2
+     },
+     {
+      "value": "杨家桥",
+      "count": 2
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "buildYear",
+    "total_rows": 1951,
+    "filled": 1951,
+    "nulls": 0,
+    "distinct": 98,
+    "values": [
+     {
+      "value": "2000",
+      "count": 93
+     },
+     {
+      "value": "1985",
+      "count": 71
+     },
+     {
+      "value": "1998",
+      "count": 68
+     },
+     {
+      "value": "1995",
+      "count": 57
+     },
+     {
+      "value": "1982",
+      "count": 52
+     },
+     {
+      "value": "1980",
+      "count": 51
+     },
+     {
+      "value": "1976",
+      "count": 50
+     },
+     {
+      "value": "2006",
+      "count": 49
+     },
+     {
+      "value": "1970",
+      "count": 49
+     },
+     {
+      "value": "1990",
+      "count": 48
+     },
+     {
+      "value": "1992",
+      "count": 46
+     },
+     {
+      "value": "2012",
+      "count": 46
+     },
+     {
+      "value": "1994",
+      "count": 44
+     },
+     {
+      "value": "1975",
+      "count": 43
+     },
+     {
+      "value": "1996",
+      "count": 43
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "hiddenDegree",
+    "total_rows": 1951,
+    "filled": 1951,
+    "nulls": 0,
+    "distinct": 4,
+    "values": [
+     {
+      "value": "轻微缺损",
+      "count": 749
+     },
+     {
+      "value": "中等缺损",
+      "count": 539
+     },
+     {
+      "value": "严重缺损",
+      "count": 349
+     },
+     {
+      "value": "无",
+      "count": 314
+     }
+    ]
+   },
+   {
+    "key": "insarImage",
+    "total_rows": 1951,
+    "filled": 1637,
+    "nulls": 314,
+    "distinct": 1637,
+    "range": [
+     "insar-702032813032998912",
+     null
+    ],
+    "values": [
+     {
+      "value": "insar-702032813032998912",
+      "count": 1
+     },
+     {
+      "value": "insar-702032813230131200",
+      "count": 1
+     },
+     {
+      "value": "insar-702032813397903360",
+      "count": 1
+     },
+     {
+      "value": "insar-702032813595035648",
+      "count": 1
+     },
+     {
+      "value": "insar-702032813758613504",
+      "count": 1
+     },
+     {
+      "value": "insar-702032814287095808",
+      "count": 1
+     },
+     {
+      "value": "insar-702032813938968576",
+      "count": 1
+     },
+     {
+      "value": "insar-702032814119323648",
+      "count": 1
+     },
+     {
+      "value": "insar-702032814442285056",
+      "count": 1
+     },
+     {
+      "value": "insar-702032814802995200",
+      "count": 1
+     },
+     {
+      "value": "insar-702032814626834432",
+      "count": 1
+     },
+     {
+      "value": "insar-702032815151122432",
+      "count": 1
+     },
+     {
+      "value": "insar-702032814941407232",
+      "count": 1
+     },
+     {
+      "value": "insar-702032815310505984",
+      "count": 1
+     },
+     {
+      "value": "insar-702032815482472448",
+      "count": 1
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "material",
+    "total_rows": 1951,
+    "filled": 1951,
+    "nulls": 0,
+    "distinct": 5,
+    "values": [
+     {
+      "value": "钢筋混凝土",
+      "count": 1076
+     },
+     {
+      "value": "砖石",
+      "count": 661
+     },
+     {
+      "value": "混合",
+      "count": 206
+     },
+     {
+      "value": "钢材",
+      "count": 5
+     },
+     {
+      "value": "竹木",
+      "count": 3
+     }
+    ]
+   },
+   {
+    "key": "problemDesc",
+    "total_rows": 1951,
+    "filled": 3,
+    "nulls": 1948,
+    "distinct": 3,
+    "values": [
+     {
+      "value": "太平桥社区荷花桥(安置房后与响塘相连)已修建有20-30年时间，去年还有车辆掉到河里，因自建技术不成熟且没有防护措施，存在安全隐患。",
+      "count": 1
+     },
+     {
+      "value": "太平桥桥(与龙头铺相连)1971年修建，以前因重型车辆碾压还设置有限高，存在时间久且没有防护措施，存在安全隐患。",
+      "count": 1
+     },
+     {
+      "value": "太平桥社区荷花桥(安置房后与响塘相连)已修建有20-30年时间，去年还有车辆掉到河里，因自建技术不成熟且没有防护措施，存在安全隐患;",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "remedyPlan",
+    "total_rows": 1951,
+    "filled": 1638,
+    "nulls": 313,
+    "distinct": 5,
+    "values": [
+     {
+      "value": "小修保养",
+      "count": 718
+     },
+     {
+      "value": "加固维修",
+      "count": 658
+     },
+     {
+      "value": "拆除重建",
+      "count": 259
+     },
+     {
+      "value": "废弃封闭",
+      "count": 2
+     },
+     {
+      "value": "废弃拆除",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "remedyProgress",
+    "total_rows": 1951,
+    "filled": 1638,
+    "nulls": 313,
+    "distinct": 3,
+    "values": [
+     {
+      "value": "已完成",
+      "count": 1211
+     },
+     {
+      "value": "已启动",
+      "count": 335
+     },
+     {
+      "value": "未启动",
+      "count": 92
+     }
+    ]
+   },
+   {
+    "key": "structureType",
+    "total_rows": 1951,
+    "filled": 1951,
+    "nulls": 0,
+    "distinct": 3,
+    "values": [
+     {
+      "value": "梁桥",
+      "count": 913
+     },
+     {
+      "value": "拱桥",
+      "count": 854
+     },
+     {
+      "value": "其他",
+      "count": 184
+     }
+    ]
+   },
+   {
+    "key": "trafficSystem",
+    "total_rows": 1951,
+    "filled": 1951,
+    "nulls": 0,
+    "distinct": 1,
+    "values": [
+     {
+      "value": "否",
+      "count": 1951
+     }
+    ]
+   }
+  ]
+ },
+ "public.important_target": {
+  "table": "public.important_target",
+  "columns": [
+   {
+    "column": "id",
+    "data_type": "text",
+    "skipped": true
+   },
+   {
+    "column": "code",
+    "total_rows": 61395,
+    "distinct": 61395,
+    "nulls": 0,
+    "values": null,
+    "range": [
+     "AIXBCN0010000000003",
+     "ZYDJCN0040000000002"
+    ],
+    "data_type": "text"
+   },
+   {
+    "column": "project_code",
+    "data_type": "text",
+    "skipped": true
+   },
+   {
+    "column": "type_code",
+    "total_rows": 61395,
+    "distinct": 82,
+    "nulls": 0,
+    "values": [
+     {
+      "value": "001",
+      "count": 36944
+     },
+     {
+      "value": "002",
+      "count": 6716
+     },
+     {
+      "value": "004",
+      "count": 3226
+     },
+     {
+      "value": "005",
+      "count": 2728
+     },
+     {
+      "value": "008011",
+      "count": 2676
+     },
+     {
+      "value": "003",
+      "count": 1376
+     },
+     {
+      "value": "004002",
+      "count": 882
+     },
+     {
+      "value": "001099099",
+      "count": 818
+     },
+     {
+      "value": "080007",
+      "count": 683
+     },
+     {
+      "value": "080008",
+      "count": 416
+     },
+     {
+      "value": "002001",
+      "count": 380
+     },
+     {
+      "value": "001099002",
+      "count": 330
+     },
+     {
+      "value": "080005",
+      "count": 307
+     },
+     {
+      "value": "008010",
+      "count": 301
+     },
+     {
+      "value": "008003",
+      "count": 299
+     }
+    ],
+    "truncated": true,
+    "data_type": "text"
+   },
+   {
+    "column": "name",
+    "total_rows": 61395,
+    "distinct": 57564,
+    "nulls": 0,
+    "values": null,
+    "range": [
+     " 天桥立交桥",
+     "（金波）江安平养猪场"
+    ],
+    "data_type": "text"
+   },
+   {
+    "column": "address",
+    "total_rows": 61395,
+    "distinct": 992,
+    "nulls": 468,
+    "values": null,
+    "range": [
+     "丁家营镇",
+     "龙门县龙江镇"
+    ],
+    "data_type": "text"
+   },
+   {
+    "column": "sort",
+    "data_type": "integer",
+    "skipped": true
+   },
+   {
+    "column": "center",
+    "data_type": "text",
+    "skipped": true
+   },
+   {
+    "column": "region",
+    "total_rows": 61395,
+    "distinct": 54698,
+    "nulls": 5222,
+    "values": null,
+    "range": [
+     "LINESTRING Z(118.693311854326 32.6614890428948 0, 118.693235227717 32.6614390709773 0, 118.693889328009 32.6595930122155 0, 118.694496146414 32.6577957593976 0, 118.694679225411 32.6575500333073 0, 118.695033557948 32.657395565751 0, 118.695691530485 32.6571729632699 0, 118.695846980512 32.6569966919859 0, 118.695836025394 32.6567995558611 0, 118.69558153568 32.6559762825853 0, 118.695269376752 32.6549868281843 0, 118.694801343955 32.6546342268296 0, 118.694422132428 32.6541128213455 0, 118.694012270572 32.6538388826116 0, 118.693972566609 32.6535491652605 0, 118.694105219425 32.653152455099 0, 118.694219691329 32.6530367167799 0, 118.694384784725 32.6529529118044 0) | 4326",
+     "POLYGON((99.823174 40.482837, 102.141656 40.587698, 102.818329 39.103523, 101.161406 37.940072, 98.751033 39.051325, 99.823174 40.482837)) | 4326"
+    ],
+    "data_type": "text"
+   },
+   {
+    "column": "level",
+    "total_rows": 61395,
+    "distinct": 4,
+    "nulls": 44570,
+    "values": [
+     {
+      "value": "1",
+      "count": 16706
+     },
+     {
+      "value": "0",
+      "count": 84
+     },
+     {
+      "value": "2",
+      "count": 34
+     },
+     {
+      "value": "56",
+      "count": 1
+     }
+    ],
+    "data_type": "text"
+   },
+   {
+    "column": "nation",
+    "total_rows": 61395,
+    "distinct": 15,
+    "nulls": 0,
+    "values": [
+     {
+      "value": "CN",
+      "count": 60942
+     },
+     {
+      "value": "MY",
+      "count": 63
+     },
+     {
+      "value": "UA",
+      "count": 63
+     },
+     {
+      "value": "US",
+      "count": 54
+     },
+     {
+      "value": "IR",
+      "count": 54
+     },
+     {
+      "value": "VN",
+      "count": 43
+     },
+     {
+      "value": "PH",
+      "count": 38
+     },
+     {
+      "value": "JP",
+      "count": 35
+     },
+     {
+      "value": "TW",
+      "count": 22
+     },
+     {
+      "value": "KR",
+      "count": 20
+     },
+     {
+      "value": "KP",
+      "count": 17
+     },
+     {
+      "value": "BN",
+      "count": 14
+     },
+     {
+      "value": "IN",
+      "count": 13
+     },
+     {
+      "value": "TH",
+      "count": 9
+     },
+     {
+      "value": "ID",
+      "count": 8
+     }
+    ],
+    "data_type": "text"
+   },
+   {
+    "column": "created_at",
+    "total_rows": 61395,
+    "distinct": 43886,
+    "nulls": 17400,
+    "values": null,
+    "range": [
+     "2024-06-05 07:59:03.887884",
+     "2026-11-20 11:22:39.364724"
+    ],
+    "data_type": "timestamp without time zone"
+   },
+   {
+    "column": "created_by",
+    "total_rows": 61395,
+    "distinct": 21,
+    "nulls": 17400,
+    "values": [
+     {
+      "value": "huoyong",
+      "count": 36815
+     },
+     {
+      "value": "duansizhuang",
+      "count": 5956
+     },
+     {
+      "value": "admin",
+      "count": 520
+     },
+     {
+      "value": "baoyusong",
+      "count": 133
+     },
+     {
+      "value": "xuchenxi",
+      "count": 119
+     },
+     {
+      "value": "qinxiaowei",
+      "count": 118
+     },
+     {
+      "value": "yangyang",
+      "count": 82
+     },
+     {
+      "value": "hanchuangchuang",
+      "count": 53
+     },
+     {
+      "value": "wulingxiao",
+      "count": 52
+     },
+     {
+      "value": "zhangdongling",
+      "count": 37
+     },
+     {
+      "value": "suzhouhao",
+      "count": 27
+     },
+     {
+      "value": "chenzhe",
+      "count": 25
+     },
+     {
+      "value": "wanghaipeng",
+      "count": 17
+     },
+     {
+      "value": "dupuying",
+      "count": 12
+     },
+     {
+      "value": "huangxu",
+      "count": 10
+     },
+     {
+      "value": "zhaokejin",
+      "count": 6
+     },
+     {
+      "value": "zhangqianwen",
+      "count": 6
+     },
+     {
+      "value": "zhangjiling",
+      "count": 3
+     },
+     {
+      "value": "panxin",
+      "count": 2
+     },
+     {
+      "value": "liufutao",
+      "count": 1
+     },
+     {
+      "value": "mozhichao",
+      "count": 1
+     }
+    ],
+    "data_type": "text"
+   },
+   {
+    "column": "modified_by",
+    "total_rows": 61395,
+    "distinct": 28,
+    "nulls": 17350,
+    "values": [
+     {
+      "value": "huoyong",
+      "count": 36816
+     },
+     {
+      "value": "duansizhuang",
+      "count": 5949
+     },
+     {
+      "value": "admin",
+      "count": 525
+     },
+     {
+      "value": "xuchenxi",
+      "count": 144
+     },
+     {
+      "value": "baoyusong",
+      "count": 133
+     },
+     {
+      "value": "qinxiaowei",
+      "count": 119
+     },
+     {
+      "value": "yangyang",
+      "count": 89
+     },
+     {
+      "value": "wulingxiao",
+      "count": 54
+     },
+     {
+      "value": "hanchuangchuang",
+      "count": 52
+     },
+     {
+      "value": "zhangdongling",
+      "count": 37
+     },
+     {
+      "value": "suzhouhao",
+      "count": 27
+     },
+     {
+      "value": "wanghaipeng",
+      "count": 20
+     },
+     {
+      "value": "fengxiaolin",
+      "count": 13
+     },
+     {
+      "value": "dupuying",
+      "count": 12
+     },
+     {
+      "value": "huangxu",
+      "count": 10
+     },
+     {
+      "value": "baitianrui",
+      "count": 9
+     },
+     {
+      "value": "zhangqianwen",
+      "count": 8
+     },
+     {
+      "value": "zhaokejin",
+      "count": 7
+     },
+     {
+      "value": "mozhichao",
+      "count": 4
+     },
+     {
+      "value": "zhengchangshun",
+      "count": 4
+     },
+     {
+      "value": "zhangjiling",
+      "count": 3
+     },
+     {
+      "value": "panxin",
+      "count": 2
+     },
+     {
+      "value": "fanyongchu",
+      "count": 2
+     },
+     {
+      "value": "weiyuhan",
+      "count": 2
+     },
+     {
+      "value": "liufutao",
+      "count": 1
+     },
+     {
+      "value": "jiangxiucheng",
+      "count": 1
+     },
+     {
+      "value": "shuzigaosu",
+      "count": 1
+     },
+     {
+      "value": "lijia",
+      "count": 1
+     }
+    ],
+    "data_type": "text"
+   },
+   {
+    "column": "modified_at",
+    "total_rows": 61395,
+    "distinct": 43938,
+    "nulls": 17350,
+    "values": null,
+    "range": [
+     "2024-06-05 08:00:34.985817",
+     "2026-11-20 11:22:39.364724"
+    ],
+    "data_type": "timestamp without time zone"
+   },
+   {
+    "column": "enable",
+    "data_type": "boolean",
+    "skipped": true
+   }
+  ],
+  "fields_json": [
+   {
+    "key": "CZDZ",
+    "total_rows": 61395,
+    "filled": 71,
+    "nulls": 61324,
+    "distinct": 71,
+    "values": [
+     {
+      "value": "山东省济南市章丘区明水街道办事处岗子村北",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市历城区荷花路街道坝子村西1号",
+      "count": 1
+     },
+     {
+      "value": "平阴县安城乡北圣村尖山峪",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市平阴县孔村镇孙庄村南100米",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市钢城区黄一村",
+      "count": 1
+     },
+     {
+      "value": "济南市市中区党家镇鸡耳屯村",
+      "count": 1
+     },
+     {
+      "value": "商河县殷巷镇王楼村5623号",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市历城区巨野河街道湖中坡村",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市莱芜区口镇街道太平村",
+      "count": 1
+     },
+     {
+      "value": "莱芜区长勺北路428号",
+      "count": 1
+     },
+     {
+      "value": "济南市历下区工业南路26号",
+      "count": 1
+     },
+     {
+      "value": "钢城区辛庄工业园",
+      "count": 1
+     },
+     {
+      "value": "济南市莱芜区雪野街道办事处上游村雪湖路288号",
+      "count": 1
+     },
+     {
+      "value": "槐荫区吴家堡街道七里铺村村北",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市钢城区韩莱路与历山路交界处路北",
+      "count": 1
+     },
+     {
+      "value": "济南市二环西路11967号",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市市中区二环南路1511号",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市莱芜区仙城路14号",
+      "count": 1
+     },
+     {
+      "value": "济南市历城区花园路96号",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市莱芜区鹏泉街道莱芜市新新源天然气有限公司",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市莱芜区寨里镇寨东村",
+      "count": 1
+     },
+     {
+      "value": "济南市长清区万德街道店台村104国道路西",
+      "count": 1
+     },
+     {
+      "value": "济阳县曲堤镇西郭村村西（曲仁路路北）",
+      "count": 1
+     },
+     {
+      "value": "济南高新开发区杨史道口村村北",
+      "count": 1
+     },
+     {
+      "value": "钢城区艾山办事处寨子村",
+      "count": 1
+     },
+     {
+      "value": "济南市莱芜区鹏泉街道官厂村北",
+      "count": 1
+     },
+     {
+      "value": "济南市莱芜区长勺南路",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市钢城区颜庄镇颜庄村",
+      "count": 1
+     },
+     {
+      "value": "济南市历城区王舍人镇殷陈村",
+      "count": 1
+     },
+     {
+      "value": "济南市历城区董家街道柿子园村",
+      "count": 1
+     },
+     {
+      "value": "长清区城南220国道东侧",
+      "count": 1
+     },
+     {
+      "value": "济南市章丘区白云湖街道",
+      "count": 1
+     },
+     {
+      "value": "济南市长清区张夏镇茶棚村",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市历城区鲍山街道工业南路2号院内",
+      "count": 1
+     },
+     {
+      "value": "济南市市中区英雄山路216号",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市长清区马山镇山东龙禹胜利能源有限公司马山母站",
+      "count": 1
+     },
+     {
+      "value": "济南市长清区城区灵岩路1025号",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市长清区万德镇店台村距104国道西20米",
+      "count": 1
+     },
+     {
+      "value": "济南市平阴县孔村镇105国道与万方路交叉口东北侧",
+      "count": 1
+     },
+     {
+      "value": "济南市历城区农干院路314号",
+      "count": 1
+     },
+     {
+      "value": "济南市莱芜高新区汇源大街以北、铜山路以西",
+      "count": 1
+     },
+     {
+      "value": "长清区归德镇长兴路2066号",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市市中区白马山街道二环西路12177西北约57米",
+      "count": 1
+     },
+     {
+      "value": "长清区万德镇104国道金山铺桥北路西",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市历城区全福街道工业北路203号",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市莱芜区凤城街道办事处姚家岭",
+      "count": 1
+     },
+     {
+      "value": "济南市历下区二环东路7895号",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市槐荫区中大槐树街道纬十二路7号",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市平阴县振兴街6号（金通物流院内）",
+      "count": 1
+     },
+     {
+      "value": "济南市长清区归德街道沙河辛村1058号",
+      "count": 1
+     },
+     {
+      "value": "济南市历城区将军路205号",
+      "count": 1
+     },
+     {
+      "value": "济南市历下区凤凰路与世纪大道交叉口向南300米路东",
+      "count": 1
+     },
+     {
+      "value": "济南市长清张夏镇青南村",
+      "count": 1
+     },
+     {
+      "value": "济阳南服务区东区",
+      "count": 1
+     },
+     {
+      "value": "济南市莱芜高新区地理沟村",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市商河县东外环以西、长青路以南",
+      "count": 1
+     },
+     {
+      "value": "济阳区回河街道220国道西侧",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市起步区太平街道104国道东侧（邮政局北100米）",
+      "count": 1
+     },
+     {
+      "value": "莱芜区鹏泉街道办事处京沪高速莱芜服务区",
+      "count": 1
+     },
+     {
+      "value": "济阳南服务区西区",
+      "count": 1
+     },
+     {
+      "value": "济南市济阳县新市镇梁家村，省道241线以北",
+      "count": 1
+     },
+     {
+      "value": "济南市章丘区曹范街道能源路1号",
+      "count": 1
+     },
+     {
+      "value": "章丘区圣井街道大雷村北",
+      "count": 1
+     },
+     {
+      "value": "济南市济阳区垛石街道安子坡村",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市平阴县孝直镇贾庄村105国道西侧",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市平阴县玫瑰镇220国道与振兴街交叉口东南侧加油站",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市长清区归德街道赵村济菏高速公路K23+850长清服务区西",
+      "count": 1
+     },
+     {
+      "value": "章丘区明水",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市长清区归德街道赵村济菏高速公路K23+850长清服务区东",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市钢城区艾山街道上河沟村",
+      "count": 1
+     },
+     {
+      "value": "山东省济南市天桥区大桥街道天桥服务区西南约108米",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "CZLX",
+    "total_rows": 61395,
+    "filled": 71,
+    "nulls": 61324,
+    "distinct": 5,
+    "values": [
+     {
+      "value": "罐装站",
+      "count": 25
+     },
+     {
+      "value": "CNG",
+      "count": 25
+     },
+     {
+      "value": "调峰储配站",
+      "count": 19
+     },
+     {
+      "value": "L-CNG",
+      "count": 1
+     },
+     {
+      "value": "加氢站",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "CZMC",
+    "total_rows": 61395,
+    "filled": 71,
+    "nulls": 61324,
+    "distinct": 71,
+    "values": [
+     {
+      "value": "章丘区煤气公司岗子灌装站",
+      "count": 1
+     },
+     {
+      "value": "昆仑汇通裕民燃气（济南）有限公司",
+      "count": 1
+     },
+     {
+      "value": "平阴县翠东液化气供应站（普通合伙企业）",
+      "count": 1
+     },
+     {
+      "value": "济南信发燃气有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南市钢城区金泰液化气站",
+      "count": 1
+     },
+     {
+      "value": "济南吉尔液化石油气有限公司",
+      "count": 1
+     },
+     {
+      "value": "山东首安液化气有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南镇鲁燃气销售有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南市莱芜区口镇液化气站",
+      "count": 1
+     },
+     {
+      "value": "莱芜长运能源有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南华鲁实业有限责任公司油气销售分公司",
+      "count": 1
+     },
+     {
+      "value": "莱芜市诚信化工有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南市垚锐佳经贸有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南鲁腾液化气有限公司",
+      "count": 1
+     },
+     {
+      "value": "山东梦能量燃气有限公司",
+      "count": 1
+     },
+     {
+      "value": "中国石化销售股份有限公司山东济南第五十八加氢站",
+      "count": 1
+     },
+     {
+      "value": "山东科蓝能源开发有限公司济南第一加气站",
+      "count": 1
+     },
+     {
+      "value": "济南市莱芜区元明天然气利用有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南公共交通集团有限公司洪楼加气站",
+      "count": 1
+     },
+     {
+      "value": "济南市新新源天然气有限公司",
+      "count": 1
+     },
+     {
+      "value": "山东运祥气体有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南博海新能源有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南鑫燕液化气有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南高新开发区杨史液化气站",
+      "count": 1
+     },
+     {
+      "value": "莱芜市洪良气体有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南莱芜大丰燃气有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南市莱芜区利成液化气有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南市乐山气体有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南大丰液化气站",
+      "count": 1
+     },
+     {
+      "value": "济南市历城区信达煤气站",
+      "count": 1
+     },
+     {
+      "value": "济南知兴燃气有限公司",
+      "count": 1
+     },
+     {
+      "value": "白云湖灌装站",
+      "count": 1
+     },
+     {
+      "value": "济南市长清区齐鲁液化气站",
+      "count": 1
+     },
+     {
+      "value": "中国石油天然气股份有限公司山东济南济钢加气站",
+      "count": 1
+     },
+     {
+      "value": "山东中惠泽贸易有限公司第二加油站",
+      "count": 1
+     },
+     {
+      "value": "马山加气母站",
+      "count": 1
+     },
+     {
+      "value": "济南银河石油有限责任公司长清分公司",
+      "count": 1
+     },
+     {
+      "value": "济南博海新能源有限公司博海新能源站",
+      "count": 1
+     },
+     {
+      "value": "中国石化销售股份有限公司山东济南平阴孔村加气站",
+      "count": 1
+     },
+     {
+      "value": "济南公共交通集团有限公司祝甸加气站",
+      "count": 1
+     },
+     {
+      "value": "中国石油天然气股份有限公司山东济南销售分公司莱芜北姜庄加油加气站",
+      "count": 1
+     },
+     {
+      "value": "山东中石油昆仑燃气有限公司长清加气站",
+      "count": 1
+     },
+     {
+      "value": "济南公共交通集团有限公司白马山加气站",
+      "count": 1
+     },
+     {
+      "value": "济南胜利天然气有限公司",
+      "count": 1
+     },
+     {
+      "value": "济南永佳新能源经营有限公司小辛庄加气站",
+      "count": 1
+     },
+     {
+      "value": "山东京博新能源控股发展有限公司第四十九加气站",
+      "count": 1
+     },
+     {
+      "value": "浆水泉加气站",
+      "count": 1
+     },
+     {
+      "value": "山东中润得能源有限公司加气站",
+      "count": 1
+     },
+     {
+      "value": "中国石油天然气股份有限公司山东济南销售分公司平阴金通加气站",
+      "count": 1
+     },
+     {
+      "value": "济南能源建设发展集团有限公司归德门站",
+      "count": 1
+     },
+     {
+      "value": "济南公共交通集团有限公司石门加气站",
+      "count": 1
+     },
+     {
+      "value": "山东昆岳新能源科技有限公司济南凤凰路加气站",
+      "count": 1
+     },
+     {
+      "value": "中国石化销售股份有限公司山东济南长清张夏加气站",
+      "count": 1
+     },
+     {
+      "value": "山东胜利能源有限公司济阳南服务区东区加气站",
+      "count": 1
+     },
+     {
+      "value": "中国石化销售股份有限公司山东莱芜石油分公司莱芜第三十六加油站",
+      "count": 1
+     },
+     {
+      "value": "山东中金石化有限公司商河东绕城加气站",
+      "count": 1
+     },
+     {
+      "value": "山东中石化石油天然气有限公司济阳回河服务区加气站",
+      "count": 1
+     },
+     {
+      "value": "中国石油天然气股份有限公司山东济南太平一零四国道加气站",
+      "count": 1
+     },
+     {
+      "value": "中国石油天然气股份有限公司山东济南销售分公司莱芜服务区东区加气站",
+      "count": 1
+     },
+     {
+      "value": "山东胜利能源有限公司济阳南服务区西区加气站",
+      "count": 1
+     },
+     {
+      "value": "中国石化销售股份有限公司山东济南济阳新市液化天然气第二站",
+      "count": 1
+     },
+     {
+      "value": "曹范LNG调峰储配站",
+      "count": 1
+     },
+     {
+      "value": "山东圣井燃气有限公司章丘加气站",
+      "count": 1
+     },
+     {
+      "value": "安子坡LNG储配站",
+      "count": 1
+     },
+     {
+      "value": "中国石油天然气股份有限公司山东济南平阴孝直加气站",
+      "count": 1
+     },
+     {
+      "value": "中国石化销售股份有限公司山东济南平阴第十七加油站",
+      "count": 1
+     },
+     {
+      "value": "山东济菏高速石化油气管理有限公司长清服务区西区加气站",
+      "count": 1
+     },
+     {
+      "value": "中国石化销售股份有限公司山东济南章丘第四十九加气站",
+      "count": 1
+     },
+     {
+      "value": "山东济菏高速石化油气管理有限公司长清服务区东区加气站",
+      "count": 1
+     },
+     {
+      "value": "中国石化销售股份有限公司山东莱芜钢城西外环加气站",
+      "count": 1
+     },
+     {
+      "value": "中国石油天然气股份有限公司山东济南销售分公司起步区服务区南区加气站",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "ID",
+    "total_rows": 61395,
+    "filled": 1962,
+    "nulls": 59433,
+    "distinct": 683,
+    "range": [
+     "13",
+     null
+    ],
+    "values": [
+     {
+      "value": "13",
+      "count": 10
+     },
+     {
+      "value": "16",
+      "count": 10
+     },
+     {
+      "value": "12",
+      "count": 10
+     },
+     {
+      "value": "15",
+      "count": 10
+     },
+     {
+      "value": "14",
+      "count": 10
+     },
+     {
+      "value": "4",
+      "count": 10
+     },
+     {
+      "value": "6",
+      "count": 10
+     },
+     {
+      "value": "1",
+      "count": 10
+     },
+     {
+      "value": "9",
+      "count": 9
+     },
+     {
+      "value": "8",
+      "count": 9
+     },
+     {
+      "value": "10",
+      "count": 9
+     },
+     {
+      "value": "2",
+      "count": 9
+     },
+     {
+      "value": "3",
+      "count": 9
+     },
+     {
+      "value": "5",
+      "count": 9
+     },
+     {
+      "value": "7",
+      "count": 9
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "OBJECTID",
+    "total_rows": 61395,
+    "filled": 3312,
+    "nulls": 58083,
+    "distinct": 3000,
+    "range": [
+     "20",
+     null
+    ],
+    "values": [
+     {
+      "value": "20",
+      "count": 7
+     },
+     {
+      "value": "23",
+      "count": 7
+     },
+     {
+      "value": "24",
+      "count": 7
+     },
+     {
+      "value": "6",
+      "count": 7
+     },
+     {
+      "value": "7",
+      "count": 7
+     },
+     {
+      "value": "5",
+      "count": 7
+     },
+     {
+      "value": "8",
+      "count": 7
+     },
+     {
+      "value": "9",
+      "count": 7
+     },
+     {
+      "value": "10",
+      "count": 7
+     },
+     {
+      "value": "11",
+      "count": 7
+     },
+     {
+      "value": "2",
+      "count": 7
+     },
+     {
+      "value": "3",
+      "count": 7
+     },
+     {
+      "value": "4",
+      "count": 7
+     },
+     {
+      "value": "12",
+      "count": 7
+     },
+     {
+      "value": "14",
+      "count": 7
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "X",
+    "total_rows": 61395,
+    "filled": 82,
+    "nulls": 61313,
+    "distinct": 81,
+    "values": [
+     {
+      "value": "116.4136",
+      "count": 2
+     },
+     {
+      "value": "116.534254431",
+      "count": 1
+     },
+     {
+      "value": "116.584441513",
+      "count": 1
+     },
+     {
+      "value": "116.516460556",
+      "count": 1
+     },
+     {
+      "value": "116.575507741",
+      "count": 1
+     },
+     {
+      "value": "116.589649213",
+      "count": 1
+     },
+     {
+      "value": "116.520406179",
+      "count": 1
+     },
+     {
+      "value": "116.593832167",
+      "count": 1
+     },
+     {
+      "value": "116.566930049",
+      "count": 1
+     },
+     {
+      "value": "116.612768895",
+      "count": 1
+     },
+     {
+      "value": "116.65208526",
+      "count": 1
+     },
+     {
+      "value": "116.452883521",
+      "count": 1
+     },
+     {
+      "value": "117.49",
+      "count": 1
+     },
+     {
+      "value": "117.1477",
+      "count": 1
+     },
+     {
+      "value": "116.493551",
+      "count": 1
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "Y",
+    "total_rows": 61395,
+    "filled": 82,
+    "nulls": 61313,
+    "distinct": 81,
+    "values": [
+     {
+      "value": "36.2548",
+      "count": 2
+     },
+     {
+      "value": "40.4460867347",
+      "count": 1
+     },
+     {
+      "value": "40.6113547493",
+      "count": 1
+     },
+     {
+      "value": "40.5384288798",
+      "count": 1
+     },
+     {
+      "value": "40.5485212206",
+      "count": 1
+     },
+     {
+      "value": "40.5484741411",
+      "count": 1
+     },
+     {
+      "value": "40.2977863196",
+      "count": 1
+     },
+     {
+      "value": "40.5135943074",
+      "count": 1
+     },
+     {
+      "value": "40.5375291009",
+      "count": 1
+     },
+     {
+      "value": "40.6315363973",
+      "count": 1
+     },
+     {
+      "value": "40.4618319086",
+      "count": 1
+     },
+     {
+      "value": "40.4642471111",
+      "count": 1
+     },
+     {
+      "value": "36.74",
+      "count": 1
+     },
+     {
+      "value": "36.7783",
+      "count": 1
+     },
+     {
+      "value": "36.284662",
+      "count": 1
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "ZDMJ",
+    "total_rows": 61395,
+    "filled": 71,
+    "nulls": 61324,
+    "distinct": 64,
+    "values": [
+     {
+      "value": "5333",
+      "count": 2
+     },
+     {
+      "value": "3000",
+      "count": 2
+     },
+     {
+      "value": "1000",
+      "count": 2
+     },
+     {
+      "value": "6660",
+      "count": 2
+     },
+     {
+      "value": "2700.00",
+      "count": 2
+     },
+     {
+      "value": "3333",
+      "count": 2
+     },
+     {
+      "value": "1300",
+      "count": 2
+     },
+     {
+      "value": "10400",
+      "count": 1
+     },
+     {
+      "value": "6280",
+      "count": 1
+     },
+     {
+      "value": "10553",
+      "count": 1
+     },
+     {
+      "value": "3900",
+      "count": 1
+     },
+     {
+      "value": "3600",
+      "count": 1
+     },
+     {
+      "value": "5000",
+      "count": 1
+     },
+     {
+      "value": "11771",
+      "count": 1
+     },
+     {
+      "value": "3400",
+      "count": 1
+     },
+     {
+      "value": "6226.00",
+      "count": 1
+     },
+     {
+      "value": "3780",
+      "count": 1
+     },
+     {
+      "value": "7015",
+      "count": 1
+     },
+     {
+      "value": "4400",
+      "count": 1
+     },
+     {
+      "value": "4148",
+      "count": 1
+     },
+     {
+      "value": "800",
+      "count": 1
+     },
+     {
+      "value": "666",
+      "count": 1
+     },
+     {
+      "value": "363",
+      "count": 1
+     },
+     {
+      "value": "3940",
+      "count": 1
+     },
+     {
+      "value": "3300",
+      "count": 1
+     },
+     {
+      "value": "5200",
+      "count": 1
+     },
+     {
+      "value": "6300",
+      "count": 1
+     },
+     {
+      "value": "3668",
+      "count": 1
+     },
+     {
+      "value": "1600",
+      "count": 1
+     },
+     {
+      "value": "1365",
+      "count": 1
+     },
+     {
+      "value": "6666",
+      "count": 1
+     },
+     {
+      "value": "9200",
+      "count": 1
+     },
+     {
+      "value": "4000",
+      "count": 1
+     },
+     {
+      "value": "6600",
+      "count": 1
+     },
+     {
+      "value": "5300",
+      "count": 1
+     },
+     {
+      "value": "2128",
+      "count": 1
+     },
+     {
+      "value": "3262",
+      "count": 1
+     },
+     {
+      "value": "1049.00",
+      "count": 1
+     },
+     {
+      "value": "7210.00",
+      "count": 1
+     },
+     {
+      "value": "5500",
+      "count": 1
+     },
+     {
+      "value": "305",
+      "count": 1
+     },
+     {
+      "value": "4649.30",
+      "count": 1
+     },
+     {
+      "value": "14000",
+      "count": 1
+     },
+     {
+      "value": "9248",
+      "count": 1
+     },
+     {
+      "value": "3492.00",
+      "count": 1
+     },
+     {
+      "value": "1000.00",
+      "count": 1
+     },
+     {
+      "value": "1386.00",
+      "count": 1
+     },
+     {
+      "value": "3723",
+      "count": 1
+     },
+     {
+      "value": "1933",
+      "count": 1
+     },
+     {
+      "value": "12344",
+      "count": 1
+     },
+     {
+      "value": "660",
+      "count": 1
+     },
+     {
+      "value": "2000.00",
+      "count": 1
+     },
+     {
+      "value": "1592",
+      "count": 1
+     },
+     {
+      "value": "5926",
+      "count": 1
+     },
+     {
+      "value": "5000.00",
+      "count": 1
+     },
+     {
+      "value": "2800",
+      "count": 1
+     },
+     {
+      "value": "1269.00",
+      "count": 1
+     },
+     {
+      "value": "250001.00",
+      "count": 1
+     },
+     {
+      "value": "11068",
+      "count": 1
+     },
+     {
+      "value": "63733",
+      "count": 1
+     },
+     {
+      "value": "1895",
+      "count": 1
+     },
+     {
+      "value": "9600",
+      "count": 1
+     },
+     {
+      "value": "2000",
+      "count": 1
+     },
+     {
+      "value": "580",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "popup",
+    "total_rows": 61395,
+    "filled": 40667,
+    "nulls": 20728,
+    "distinct": 2,
+    "values": [
+     {
+      "value": "[{\"name\": \"面积\", \"unit\": \"亩\", \"field\": \"面积\"}]",
+      "count": 35291
+     },
+     {
+      "value": "ALL",
+      "count": 5376
+     }
+    ]
+   },
+   {
+    "key": "x",
+    "total_rows": 61395,
+    "filled": 35,
+    "nulls": 61360,
+    "distinct": 35,
+    "values": [
+     {
+      "value": "113.291937678",
+      "count": 1
+     },
+     {
+      "value": "113.477702267",
+      "count": 1
+     },
+     {
+      "value": "113.323036745",
+      "count": 1
+     },
+     {
+      "value": "113.382568362",
+      "count": 1
+     },
+     {
+      "value": "113.349635115",
+      "count": 1
+     },
+     {
+      "value": "113.549930665",
+      "count": 1
+     },
+     {
+      "value": "113.516423486",
+      "count": 1
+     },
+     {
+      "value": "113.565536342",
+      "count": 1
+     },
+     {
+      "value": "113.469207193",
+      "count": 1
+     },
+     {
+      "value": "113.419027722",
+      "count": 1
+     },
+     {
+      "value": "113.42461822",
+      "count": 1
+     },
+     {
+      "value": "113.492456672",
+      "count": 1
+     },
+     {
+      "value": "113.494923629",
+      "count": 1
+     },
+     {
+      "value": "113.388586301",
+      "count": 1
+     },
+     {
+      "value": "113.387415929",
+      "count": 1
+     },
+     {
+      "value": "113.386415649",
+      "count": 1
+     },
+     {
+      "value": "113.393810615",
+      "count": 1
+     },
+     {
+      "value": "113.378133474",
+      "count": 1
+     },
+     {
+      "value": "113.505722926",
+      "count": 1
+     },
+     {
+      "value": "113.502636281",
+      "count": 1
+     },
+     {
+      "value": "113.499605346",
+      "count": 1
+     },
+     {
+      "value": "113.49273759",
+      "count": 1
+     },
+     {
+      "value": "113.479981425",
+      "count": 1
+     },
+     {
+      "value": "113.42342897",
+      "count": 1
+     },
+     {
+      "value": "113.402805132",
+      "count": 1
+     },
+     {
+      "value": "113.380745878",
+      "count": 1
+     },
+     {
+      "value": "113.380788811",
+      "count": 1
+     },
+     {
+      "value": "113.370955064",
+      "count": 1
+     },
+     {
+      "value": "113.569558762",
+      "count": 1
+     },
+     {
+      "value": "113.555701171",
+      "count": 1
+     },
+     {
+      "value": "113.231627631",
+      "count": 1
+     },
+     {
+      "value": "113.294572703",
+      "count": 1
+     },
+     {
+      "value": "113.398186081",
+      "count": 1
+     },
+     {
+      "value": "113.472920897",
+      "count": 1
+     },
+     {
+      "value": "113.567902376",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "y",
+    "total_rows": 61395,
+    "filled": 35,
+    "nulls": 61360,
+    "distinct": 35,
+    "values": [
+     {
+      "value": "26.9794840195",
+      "count": 1
+     },
+     {
+      "value": "27.3258154916",
+      "count": 1
+     },
+     {
+      "value": "26.9907239685",
+      "count": 1
+     },
+     {
+      "value": "26.9845744991",
+      "count": 1
+     },
+     {
+      "value": "26.9926286788",
+      "count": 1
+     },
+     {
+      "value": "27.2004247953",
+      "count": 1
+     },
+     {
+      "value": "27.2070056882",
+      "count": 1
+     },
+     {
+      "value": "27.1946832615",
+      "count": 1
+     },
+     {
+      "value": "27.21689638",
+      "count": 1
+     },
+     {
+      "value": "27.2006223163",
+      "count": 1
+     },
+     {
+      "value": "27.2053027595",
+      "count": 1
+     },
+     {
+      "value": "27.3627003582",
+      "count": 1
+     },
+     {
+      "value": "27.3606999869",
+      "count": 1
+     },
+     {
+      "value": "27.1529016113",
+      "count": 1
+     },
+     {
+      "value": "27.1540226801",
+      "count": 1
+     },
+     {
+      "value": "27.115359596",
+      "count": 1
+     },
+     {
+      "value": "27.0738005738",
+      "count": 1
+     },
+     {
+      "value": "27.0463940702",
+      "count": 1
+     },
+     {
+      "value": "27.3576664688",
+      "count": 1
+     },
+     {
+      "value": "27.3544014329",
+      "count": 1
+     },
+     {
+      "value": "27.3516049521",
+      "count": 1
+     },
+     {
+      "value": "27.3438807324",
+      "count": 1
+     },
+     {
+      "value": "27.3266396219",
+      "count": 1
+     },
+     {
+      "value": "27.2399313017",
+      "count": 1
+     },
+     {
+      "value": "27.2329901527",
+      "count": 1
+     },
+     {
+      "value": "27.2343217978",
+      "count": 1
+     },
+     {
+      "value": "27.233911456",
+      "count": 1
+     },
+     {
+      "value": "27.232587668",
+      "count": 1
+     },
+     {
+      "value": "27.2029999589",
+      "count": 1
+     },
+     {
+      "value": "27.1537882556",
+      "count": 1
+     },
+     {
+      "value": "27.1435893225",
+      "count": 1
+     },
+     {
+      "value": "26.9788918676",
+      "count": 1
+     },
+     {
+      "value": "27.1776063565",
+      "count": 1
+     },
+     {
+      "value": "27.0885261024",
+      "count": 1
+     },
+     {
+      "value": "27.1998504093",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "东经",
+    "total_rows": 61395,
+    "filled": 364,
+    "nulls": 61031,
+    "distinct": 353,
+    "values": [
+     {
+      "value": "113.2082",
+      "count": 2
+     },
+     {
+      "value": "113.2107",
+      "count": 2
+     },
+     {
+      "value": "113.2575",
+      "count": 2
+     },
+     {
+      "value": "113.0771",
+      "count": 2
+     },
+     {
+      "value": "113.0835",
+      "count": 2
+     },
+     {
+      "value": "113.0735",
+      "count": 2
+     },
+     {
+      "value": "113.16",
+      "count": 2
+     },
+     {
+      "value": "113.306",
+      "count": 2
+     },
+     {
+      "value": "113.31",
+      "count": 2
+     },
+     {
+      "value": "113.1947",
+      "count": 2
+     },
+     {
+      "value": "113.54",
+      "count": 2
+     },
+     {
+      "value": "113.2415",
+      "count": 1
+     },
+     {
+      "value": "113.2556",
+      "count": 1
+     },
+     {
+      "value": "113.2068",
+      "count": 1
+     },
+     {
+      "value": "113.2118",
+      "count": 1
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "乡镇",
+    "total_rows": 61395,
+    "filled": 2250,
+    "nulls": 59145,
+    "distinct": 126,
+    "values": [
+     {
+      "value": "宁家坪镇",
+      "count": 152
+     },
+     {
+      "value": "网岭镇",
+      "count": 98
+     },
+     {
+      "value": "湖口镇",
+      "count": 79
+     },
+     {
+      "value": "沔渡镇",
+      "count": 78
+     },
+     {
+      "value": "酒埠江镇",
+      "count": 65
+     },
+     {
+      "value": "均楚镇",
+      "count": 64
+     },
+     {
+      "value": "垄溪乡",
+      "count": 62
+     },
+     {
+      "value": "虎踞镇",
+      "count": 61
+     },
+     {
+      "value": "朱亭镇",
+      "count": 61
+     },
+     {
+      "value": "浦口镇",
+      "count": 58
+     },
+     {
+      "value": "龙船镇",
+      "count": 53
+     },
+     {
+      "value": "古岳峰镇",
+      "count": 52
+     },
+     {
+      "value": "霞阳镇",
+      "count": 48
+     },
+     {
+      "value": "丫江桥镇",
+      "count": 46
+     },
+     {
+      "value": "皇图岭镇",
+      "count": 44
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "乡镇负责人",
+    "total_rows": 61395,
+    "filled": 299,
+    "nulls": 61096,
+    "distinct": 27,
+    "values": [
+     {
+      "value": "李明阳",
+      "count": 34
+     },
+     {
+      "value": "刘波",
+      "count": 32
+     },
+     {
+      "value": "王庆",
+      "count": 28
+     },
+     {
+      "value": "张镇",
+      "count": 22
+     },
+     {
+      "value": "张波",
+      "count": 20
+     },
+     {
+      "value": "王镇",
+      "count": 20
+     },
+     {
+      "value": "李镇",
+      "count": 19
+     },
+     {
+      "value": "刘镇",
+      "count": 19
+     },
+     {
+      "value": "李珏",
+      "count": 18
+     },
+     {
+      "value": "李波",
+      "count": 15
+     },
+     {
+      "value": "王波",
+      "count": 15
+     },
+     {
+      "value": "杨磊",
+      "count": 9
+     },
+     {
+      "value": "刘乡",
+      "count": 7
+     },
+     {
+      "value": "张乡",
+      "count": 6
+     },
+     {
+      "value": "李乡",
+      "count": 5
+     },
+     {
+      "value": "马昱溪",
+      "count": 4
+     },
+     {
+      "value": "汪波",
+      "count": 4
+     },
+     {
+      "value": "肖松山",
+      "count": 3
+     },
+     {
+      "value": "王乡",
+      "count": 3
+     },
+     {
+      "value": "李街道",
+      "count": 3
+     },
+     {
+      "value": "张街道",
+      "count": 3
+     },
+     {
+      "value": "唐辉",
+      "count": 2
+     },
+     {
+      "value": "谭日臻",
+      "count": 2
+     },
+     {
+      "value": "王街道",
+      "count": 2
+     },
+     {
+      "value": "刘街道",
+      "count": 2
+     },
+     {
+      "value": "肖湘",
+      "count": 1
+     },
+     {
+      "value": "刘场",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "交通系统桥梁",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 1,
+    "values": [
+     {
+      "value": "否",
+      "count": 1951
+     }
+    ]
+   },
+   {
+    "key": "北纬",
+    "total_rows": 61395,
+    "filled": 364,
+    "nulls": 61031,
+    "distinct": 349,
+    "values": [
+     {
+      "value": "27.5475",
+      "count": 3
+     },
+     {
+      "value": "27.5515",
+      "count": 3
+     },
+     {
+      "value": "27.6904",
+      "count": 2
+     },
+     {
+      "value": "27.712",
+      "count": 2
+     },
+     {
+      "value": "27.3518",
+      "count": 2
+     },
+     {
+      "value": "27.5763",
+      "count": 2
+     },
+     {
+      "value": "27.626",
+      "count": 2
+     },
+     {
+      "value": "27.6275",
+      "count": 2
+     },
+     {
+      "value": "27.64",
+      "count": 2
+     },
+     {
+      "value": "27.5805",
+      "count": 2
+     },
+     {
+      "value": "27.5665",
+      "count": 2
+     },
+     {
+      "value": "27.565",
+      "count": 2
+     },
+     {
+      "value": "27.55",
+      "count": 2
+     },
+     {
+      "value": "27.7006",
+      "count": 1
+     },
+     {
+      "value": "27.7132",
+      "count": 1
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "区县",
+    "total_rows": 61395,
+    "filled": 299,
+    "nulls": 61096,
+    "distinct": 9,
+    "values": [
+     {
+      "value": "渌口区",
+      "count": 187
+     },
+     {
+      "value": "醴陵市",
+      "count": 32
+     },
+     {
+      "value": "攸县",
+      "count": 28
+     },
+     {
+      "value": "茶陵县",
+      "count": 22
+     },
+     {
+      "value": "炎陵县",
+      "count": 16
+     },
+     {
+      "value": "天元区",
+      "count": 5
+     },
+     {
+      "value": "芦淞区",
+      "count": 4
+     },
+     {
+      "value": "石峰区",
+      "count": 3
+     },
+     {
+      "value": "株洲经开区",
+      "count": 2
+     }
+    ]
+   },
+   {
+    "key": "危险区名称",
+    "total_rows": 61395,
+    "filled": 299,
+    "nulls": 61096,
+    "distinct": 150,
+    "values": [
+     {
+      "value": "新屋组",
+      "count": 22
+     },
+     {
+      "value": "老屋组",
+      "count": 21
+     },
+     {
+      "value": "上屋组",
+      "count": 17
+     },
+     {
+      "value": "下屋组",
+      "count": 17
+     },
+     {
+      "value": "沿河",
+      "count": 10
+     },
+     {
+      "value": "山沟",
+      "count": 8
+     },
+     {
+      "value": "山沟隐患",
+      "count": 7
+     },
+     {
+      "value": "山脚沟",
+      "count": 5
+     },
+     {
+      "value": "山谷",
+      "count": 5
+     },
+     {
+      "value": "江边",
+      "count": 5
+     },
+     {
+      "value": "山脚",
+      "count": 5
+     },
+     {
+      "value": "河边组",
+      "count": 4
+     },
+     {
+      "value": "临河隐患",
+      "count": 4
+     },
+     {
+      "value": "山谷隐患",
+      "count": 4
+     },
+     {
+      "value": "临河片区",
+      "count": 4
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "县市区",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 9,
+    "values": [
+     {
+      "value": "攸县",
+      "count": 683
+     },
+     {
+      "value": "茶陵县",
+      "count": 416
+     },
+     {
+      "value": "醴陵市",
+      "count": 307
+     },
+     {
+      "value": "炎陵县",
+      "count": 264
+     },
+     {
+      "value": "渌口区",
+      "count": 129
+     },
+     {
+      "value": "芦淞区",
+      "count": 50
+     },
+     {
+      "value": "天元区",
+      "count": 46
+     },
+     {
+      "value": "荷塘区",
+      "count": 40
+     },
+     {
+      "value": "石峰区",
+      "count": 16
+     }
+    ]
+   },
+   {
+    "key": "名称",
+    "total_rows": 61395,
+    "filled": 3065,
+    "nulls": 58330,
+    "distinct": 3064,
+    "range": [
+     "白石港",
+     null
+    ],
+    "values": [
+     {
+      "value": "白石港",
+      "count": 2
+     },
+     {
+      "value": "河流910",
+      "count": 1
+     },
+     {
+      "value": "河流2694",
+      "count": 1
+     },
+     {
+      "value": "河流718",
+      "count": 1
+     },
+     {
+      "value": "河流556",
+      "count": 1
+     },
+     {
+      "value": "河流2165",
+      "count": 1
+     },
+     {
+      "value": "河流349",
+      "count": 1
+     },
+     {
+      "value": "河流2162",
+      "count": 1
+     },
+     {
+      "value": "河流796",
+      "count": 1
+     },
+     {
+      "value": "河流2389",
+      "count": 1
+     },
+     {
+      "value": "河流2214",
+      "count": 1
+     },
+     {
+      "value": "河流2339",
+      "count": 1
+     },
+     {
+      "value": "河流499",
+      "count": 1
+     },
+     {
+      "value": "河流2362",
+      "count": 1
+     },
+     {
+      "value": "河流1746",
+      "count": 1
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "周边环境关联",
+    "total_rows": 61395,
+    "filled": 100,
+    "nulls": 61295,
+    "distinct": 1,
+    "values": [
+     {
+      "value": "植被、土地利用、人类工程活动等",
+      "count": 100
+     }
+    ]
+   },
+   {
+    "key": "地理位置",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 917,
+    "range": [
+     "茶陵县湖口镇浣溪村",
+     null
+    ],
+    "values": [
+     {
+      "value": "茶陵县湖口镇浣溪村",
+      "count": 26
+     },
+     {
+      "value": "炎陵县沔渡镇狮头村",
+      "count": 26
+     },
+     {
+      "value": "醴陵市均楚镇青山村",
+      "count": 22
+     },
+     {
+      "value": "醴陵市王仙镇李山村",
+      "count": 19
+     },
+     {
+      "value": "醴陵市嘉树镇杉仙村",
+      "count": 18
+     },
+     {
+      "value": "醴陵市均楚镇军山村",
+      "count": 18
+     },
+     {
+      "value": "炎陵县垄溪乡龙溪村",
+      "count": 14
+     },
+     {
+      "value": "炎陵县策源乡竹园村",
+      "count": 14
+     },
+     {
+      "value": "醴陵市浦口镇仙石村",
+      "count": 14
+     },
+     {
+      "value": "炎陵县沔渡镇石坝村",
+      "count": 14
+     },
+     {
+      "value": "茶陵县湖口镇一心村",
+      "count": 13
+     },
+     {
+      "value": "炎陵县霞阳镇大源村",
+      "count": 13
+     },
+     {
+      "value": "醴陵市浦口镇浦口村",
+      "count": 12
+     },
+     {
+      "value": "芦淞区白关镇云山村",
+      "count": 11
+     },
+     {
+      "value": "茶陵县界首镇贺铺村",
+      "count": 11
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "安置地点",
+    "total_rows": 61395,
+    "filled": 299,
+    "nulls": 61096,
+    "distinct": 2,
+    "values": [
+     {
+      "value": "村委会",
+      "count": 295
+     },
+     {
+      "value": "社区",
+      "count": 4
+     }
+    ]
+   },
+   {
+    "key": "完工时间",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 7,
+    "values": [
+     {
+      "value": "",
+      "count": 740
+     },
+     {
+      "value": "2026年11月15日",
+      "count": 632
+     },
+     {
+      "value": "2026年11月16日",
+      "count": 367
+     },
+     {
+      "value": "2026年11月13日",
+      "count": 105
+     },
+     {
+      "value": "2026年11月11日",
+      "count": 84
+     },
+     {
+      "value": "2026年10月14日",
+      "count": 18
+     },
+     {
+      "value": "2026-11-16",
+      "count": 5
+     }
+    ]
+   },
+   {
+    "key": "容纳人",
+    "total_rows": 61395,
+    "filled": 299,
+    "nulls": 61096,
+    "distinct": 7,
+    "values": [
+     {
+      "value": "100",
+      "count": 227
+     },
+     {
+      "value": "200",
+      "count": 61
+     },
+     {
+      "value": "50",
+      "count": 4
+     },
+     {
+      "value": "800",
+      "count": 3
+     },
+     {
+      "value": "300",
+      "count": 2
+     },
+     {
+      "value": "600",
+      "count": 1
+     },
+     {
+      "value": "30",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "建设年份",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 98,
+    "values": [
+     {
+      "value": "2000年",
+      "count": 93
+     },
+     {
+      "value": "1985年",
+      "count": 71
+     },
+     {
+      "value": "1998年",
+      "count": 68
+     },
+     {
+      "value": "1995年",
+      "count": 57
+     },
+     {
+      "value": "1982年",
+      "count": 52
+     },
+     {
+      "value": "1980年",
+      "count": 51
+     },
+     {
+      "value": "1976年",
+      "count": 50
+     },
+     {
+      "value": "1970年",
+      "count": 49
+     },
+     {
+      "value": "2006年",
+      "count": 49
+     },
+     {
+      "value": "1990年",
+      "count": 48
+     },
+     {
+      "value": "1992年",
+      "count": 46
+     },
+     {
+      "value": "2012年",
+      "count": 46
+     },
+     {
+      "value": "1994年",
+      "count": 44
+     },
+     {
+      "value": "1975年",
+      "count": 43
+     },
+     {
+      "value": "1996年",
+      "count": 43
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "影响人数",
+    "total_rows": 61395,
+    "filled": 299,
+    "nulls": 61096,
+    "distinct": 63,
+    "values": [
+     {
+      "value": "48",
+      "count": 42
+     },
+     {
+      "value": "58",
+      "count": 41
+     },
+     {
+      "value": "72",
+      "count": 25
+     },
+     {
+      "value": "53",
+      "count": 24
+     },
+     {
+      "value": "0",
+      "count": 17
+     },
+     {
+      "value": "85",
+      "count": 15
+     },
+     {
+      "value": "38",
+      "count": 13
+     },
+     {
+      "value": "95",
+      "count": 13
+     },
+     {
+      "value": "62",
+      "count": 12
+     },
+     {
+      "value": "67",
+      "count": 9
+     },
+     {
+      "value": "28",
+      "count": 8
+     },
+     {
+      "value": "105",
+      "count": 7
+     },
+     {
+      "value": "43",
+      "count": 5
+     },
+     {
+      "value": "42",
+      "count": 4
+     },
+     {
+      "value": "77",
+      "count": 4
+     },
+     {
+      "value": "37",
+      "count": 3
+     },
+     {
+      "value": "25",
+      "count": 3
+     },
+     {
+      "value": "78",
+      "count": 3
+     },
+     {
+      "value": "35",
+      "count": 2
+     },
+     {
+      "value": "52",
+      "count": 2
+     },
+     {
+      "value": "18",
+      "count": 2
+     },
+     {
+      "value": "15",
+      "count": 2
+     },
+     {
+      "value": "120",
+      "count": 2
+     },
+     {
+      "value": "135",
+      "count": 2
+     },
+     {
+      "value": "152",
+      "count": 1
+     },
+     {
+      "value": "49",
+      "count": 1
+     },
+     {
+      "value": "26",
+      "count": 1
+     },
+     {
+      "value": "32",
+      "count": 1
+     },
+     {
+      "value": "45",
+      "count": 1
+     },
+     {
+      "value": "160",
+      "count": 1
+     },
+     {
+      "value": "145",
+      "count": 1
+     },
+     {
+      "value": "80",
+      "count": 1
+     },
+     {
+      "value": "33",
+      "count": 1
+     },
+     {
+      "value": "30",
+      "count": 1
+     },
+     {
+      "value": "24",
+      "count": 1
+     },
+     {
+      "value": "102",
+      "count": 1
+     },
+     {
+      "value": "36",
+      "count": 1
+     },
+     {
+      "value": "22",
+      "count": 1
+     },
+     {
+      "value": "12",
+      "count": 1
+     },
+     {
+      "value": "180",
+      "count": 1
+     },
+     {
+      "value": "155",
+      "count": 1
+     },
+     {
+      "value": "200",
+      "count": 1
+     },
+     {
+      "value": "170",
+      "count": 1
+     },
+     {
+      "value": "190",
+      "count": 1
+     },
+     {
+      "value": "130",
+      "count": 1
+     },
+     {
+      "value": "40",
+      "count": 1
+     },
+     {
+      "value": "90",
+      "count": 1
+     },
+     {
+      "value": "261",
+      "count": 1
+     },
+     {
+      "value": "265",
+      "count": 1
+     },
+     {
+      "value": "726",
+      "count": 1
+     },
+     {
+      "value": "525",
+      "count": 1
+     },
+     {
+      "value": "104",
+      "count": 1
+     },
+     {
+      "value": "143",
+      "count": 1
+     },
+     {
+      "value": "215",
+      "count": 1
+     },
+     {
+      "value": "81",
+      "count": 1
+     },
+     {
+      "value": "121",
+      "count": 1
+     },
+     {
+      "value": "149",
+      "count": 1
+     },
+     {
+      "value": "132",
+      "count": 1
+     },
+     {
+      "value": "66",
+      "count": 1
+     },
+     {
+      "value": "76",
+      "count": 1
+     },
+     {
+      "value": "8",
+      "count": 1
+     },
+     {
+      "value": "5",
+      "count": 1
+     },
+     {
+      "value": "75",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "影响户数",
+    "total_rows": 61395,
+    "filled": 299,
+    "nulls": 61096,
+    "distinct": 37,
+    "values": [
+     {
+      "value": "10",
+      "count": 44
+     },
+     {
+      "value": "12",
+      "count": 43
+     },
+     {
+      "value": "15",
+      "count": 28
+     },
+     {
+      "value": "11",
+      "count": 24
+     },
+     {
+      "value": "8",
+      "count": 17
+     },
+     {
+      "value": "0",
+      "count": 17
+     },
+     {
+      "value": "18",
+      "count": 16
+     },
+     {
+      "value": "6",
+      "count": 13
+     },
+     {
+      "value": "13",
+      "count": 13
+     },
+     {
+      "value": "20",
+      "count": 13
+     },
+     {
+      "value": "14",
+      "count": 9
+     },
+     {
+      "value": "22",
+      "count": 8
+     },
+     {
+      "value": "9",
+      "count": 7
+     },
+     {
+      "value": "16",
+      "count": 7
+     },
+     {
+      "value": "5",
+      "count": 5
+     },
+     {
+      "value": "31",
+      "count": 3
+     },
+     {
+      "value": "7",
+      "count": 3
+     },
+     {
+      "value": "28",
+      "count": 3
+     },
+     {
+      "value": "3",
+      "count": 3
+     },
+     {
+      "value": "25",
+      "count": 3
+     },
+     {
+      "value": "4",
+      "count": 2
+     },
+     {
+      "value": "2",
+      "count": 2
+     },
+     {
+      "value": "27",
+      "count": 2
+     },
+     {
+      "value": "35",
+      "count": 1
+     },
+     {
+      "value": "21",
+      "count": 1
+     },
+     {
+      "value": "40",
+      "count": 1
+     },
+     {
+      "value": "32",
+      "count": 1
+     },
+     {
+      "value": "45",
+      "count": 1
+     },
+     {
+      "value": "38",
+      "count": 1
+     },
+     {
+      "value": "42",
+      "count": 1
+     },
+     {
+      "value": "53",
+      "count": 1
+     },
+     {
+      "value": "55",
+      "count": 1
+     },
+     {
+      "value": "474",
+      "count": 1
+     },
+     {
+      "value": "134",
+      "count": 1
+     },
+     {
+      "value": "44",
+      "count": 1
+     },
+     {
+      "value": "17",
+      "count": 1
+     },
+     {
+      "value": "1",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "影响面积(亩)",
+    "total_rows": 61395,
+    "filled": 299,
+    "nulls": 61096,
+    "distinct": 47,
+    "values": [
+     {
+      "value": "100",
+      "count": 35
+     },
+     {
+      "value": "110",
+      "count": 35
+     },
+     {
+      "value": "120",
+      "count": 34
+     },
+     {
+      "value": "130",
+      "count": 26
+     },
+     {
+      "value": "140",
+      "count": 19
+     },
+     {
+      "value": "150",
+      "count": 18
+     },
+     {
+      "value": "0",
+      "count": 13
+     },
+     {
+      "value": "90",
+      "count": 13
+     },
+     {
+      "value": "160",
+      "count": 11
+     },
+     {
+      "value": "80",
+      "count": 11
+     },
+     {
+      "value": "180",
+      "count": 7
+     },
+     {
+      "value": "200",
+      "count": 6
+     },
+     {
+      "value": "60",
+      "count": 5
+     },
+     {
+      "value": "40",
+      "count": 5
+     },
+     {
+      "value": "50",
+      "count": 5
+     },
+     {
+      "value": "30",
+      "count": 5
+     },
+     {
+      "value": "70",
+      "count": 5
+     },
+     {
+      "value": "170",
+      "count": 5
+     },
+     {
+      "value": "65",
+      "count": 4
+     },
+     {
+      "value": "155",
+      "count": 3
+     },
+     {
+      "value": "75",
+      "count": 2
+     },
+     {
+      "value": "20",
+      "count": 2
+     },
+     {
+      "value": "2",
+      "count": 2
+     },
+     {
+      "value": "210",
+      "count": 2
+     },
+     {
+      "value": "190",
+      "count": 2
+     },
+     {
+      "value": "220",
+      "count": 2
+     },
+     {
+      "value": "230",
+      "count": 2
+     },
+     {
+      "value": "35",
+      "count": 1
+     },
+     {
+      "value": "135",
+      "count": 1
+     },
+     {
+      "value": "125",
+      "count": 1
+     },
+     {
+      "value": "145",
+      "count": 1
+     },
+     {
+      "value": "152",
+      "count": 1
+     },
+     {
+      "value": "185",
+      "count": 1
+     },
+     {
+      "value": "58",
+      "count": 1
+     },
+     {
+      "value": "25",
+      "count": 1
+     },
+     {
+      "value": "45",
+      "count": 1
+     },
+     {
+      "value": "62",
+      "count": 1
+     },
+     {
+      "value": "68",
+      "count": 1
+     },
+     {
+      "value": "72",
+      "count": 1
+     },
+     {
+      "value": "55",
+      "count": 1
+     },
+     {
+      "value": "500",
+      "count": 1
+     },
+     {
+      "value": "400",
+      "count": 1
+     },
+     {
+      "value": "600",
+      "count": 1
+     },
+     {
+      "value": "10",
+      "count": 1
+     },
+     {
+      "value": "5",
+      "count": 1
+     },
+     {
+      "value": "3",
+      "count": 1
+     },
+     {
+      "value": "1",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "所在位",
+    "total_rows": 61395,
+    "filled": 23,
+    "nulls": 61372,
+    "distinct": 23,
+    "values": [
+     {
+      "value": "北起北康北路，南至北二路",
+      "count": 1
+     },
+     {
+      "value": "北起万寿路，南至二环南路",
+      "count": 1
+     },
+     {
+      "value": "北起工业北路，南至经十东路",
+      "count": 1
+     },
+     {
+      "value": "北起温梁路，南至工业北路",
+      "count": 1
+     },
+     {
+      "value": "滨河南路-段金路",
+      "count": 1
+     },
+     {
+      "value": "二环南路-G104",
+      "count": 1
+     },
+     {
+      "value": "济南市历城区",
+      "count": 1
+     },
+     {
+      "value": "济南市历下区浆水泉隧道",
+      "count": 1
+     },
+     {
+      "value": "济南市历下区龙鼎隧道",
+      "count": 1
+     },
+     {
+      "value": "济南市历下区泉城路",
+      "count": 1
+     },
+     {
+      "value": "济南市市中区",
+      "count": 1
+     },
+     {
+      "value": "龙奥北路、奥体西路",
+      "count": 1
+     },
+     {
+      "value": "西起玉兴路，东至舜耕路",
+      "count": 1
+     },
+     {
+      "value": "南起工业北路，北至响泉路",
+      "count": 1
+     },
+     {
+      "value": "南起经十东路，北至飞跃大道",
+      "count": 1
+     },
+     {
+      "value": "南起响泉路，北至田园大道",
+      "count": 1
+     },
+     {
+      "value": "舜华南路-港九路",
+      "count": 1
+     },
+     {
+      "value": "西起奥体西路，东至奥体中路",
+      "count": 1
+     },
+     {
+      "value": "西起二环东路以东1250米处，东至机场",
+      "count": 1
+     },
+     {
+      "value": "西起凤凰路，东至韩仓河西路",
+      "count": 1
+     },
+     {
+      "value": "西起工业南路，东至龙凤山路",
+      "count": 1
+     },
+     {
+      "value": "西起机场路，东至孙唐路",
+      "count": 1
+     },
+     {
+      "value": "西起稼轩路，东至春晖路",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "所在区县",
+    "total_rows": 61395,
+    "filled": 26,
+    "nulls": 61369,
+    "distinct": 7,
+    "values": [
+     {
+      "value": "攸县",
+      "count": 8
+     },
+     {
+      "value": "茶陵县",
+      "count": 8
+     },
+     {
+      "value": "渌口区",
+      "count": 4
+     },
+     {
+      "value": "石峰区/云龙示范区",
+      "count": 2
+     },
+     {
+      "value": "醴陵市",
+      "count": 2
+     },
+     {
+      "value": "天元区",
+      "count": 1
+     },
+     {
+      "value": "芦淞区",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "整治方案",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 6,
+    "values": [
+     {
+      "value": "小修保养",
+      "count": 718
+     },
+     {
+      "value": "加固维修",
+      "count": 658
+     },
+     {
+      "value": "",
+      "count": 313
+     },
+     {
+      "value": "拆除重建",
+      "count": 259
+     },
+     {
+      "value": "废弃封闭",
+      "count": 2
+     },
+     {
+      "value": "废弃拆除",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "整治进度",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 4,
+    "values": [
+     {
+      "value": "已完成",
+      "count": 1211
+     },
+     {
+      "value": "已启动",
+      "count": 335
+     },
+     {
+      "value": "",
+      "count": 313
+     },
+     {
+      "value": "未启动",
+      "count": 92
+     }
+    ]
+   },
+   {
+    "key": "整治预算",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 109,
+    "values": [
+     {
+      "value": "0",
+      "count": 1078
+     },
+     {
+      "value": "1.7",
+      "count": 175
+     },
+     {
+      "value": "10",
+      "count": 101
+     },
+     {
+      "value": "2.8",
+      "count": 90
+     },
+     {
+      "value": "1.2",
+      "count": 60
+     },
+     {
+      "value": "",
+      "count": 46
+     },
+     {
+      "value": "1.5",
+      "count": 36
+     },
+     {
+      "value": "1",
+      "count": 35
+     },
+     {
+      "value": "1.8",
+      "count": 30
+     },
+     {
+      "value": "0.75",
+      "count": 26
+     },
+     {
+      "value": "2.3",
+      "count": 26
+     },
+     {
+      "value": "2",
+      "count": 24
+     },
+     {
+      "value": "1.75",
+      "count": 22
+     },
+     {
+      "value": "1.25",
+      "count": 21
+     },
+     {
+      "value": "0.5",
+      "count": 17
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "时间",
+    "total_rows": 61395,
+    "filled": 92,
+    "nulls": 61303,
+    "distinct": 1,
+    "values": [
+     {
+      "value": "2026年9月7日",
+      "count": 92
+     }
+    ]
+   },
+   {
+    "key": "是否废弃",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 1,
+    "values": [
+     {
+      "value": "否",
+      "count": 1951
+     }
+    ]
+   },
+   {
+    "key": "村",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 532,
+    "range": [
+     "黄公村",
+     null
+    ],
+    "values": [
+     {
+      "value": "黄公村",
+      "count": 44
+     },
+     {
+      "value": "浣溪村",
+      "count": 26
+     },
+     {
+      "value": "狮头村",
+      "count": 26
+     },
+     {
+      "value": "青山村",
+      "count": 22
+     },
+     {
+      "value": "源佳村",
+      "count": 19
+     },
+     {
+      "value": "李山村",
+      "count": 19
+     },
+     {
+      "value": "杉仙村",
+      "count": 18
+     },
+     {
+      "value": "军山村",
+      "count": 18
+     },
+     {
+      "value": "木联村",
+      "count": 16
+     },
+     {
+      "value": "宝山湖村",
+      "count": 15
+     },
+     {
+      "value": "龙溪村",
+      "count": 15
+     },
+     {
+      "value": "田心村",
+      "count": 15
+     },
+     {
+      "value": "龙蟠洲村",
+      "count": 15
+     },
+     {
+      "value": "长江村",
+      "count": 15
+     },
+     {
+      "value": "槚山社区",
+      "count": 15
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "村级负责人",
+    "total_rows": 61395,
+    "filled": 299,
+    "nulls": 61096,
+    "distinct": 43,
+    "values": [
+     {
+      "value": "齐赛寒",
+      "count": 28
+     },
+     {
+      "value": "刘运秋",
+      "count": 24
+     },
+     {
+      "value": "李运秋",
+      "count": 22
+     },
+     {
+      "value": "刘铮",
+      "count": 18
+     },
+     {
+      "value": "陈运秋",
+      "count": 16
+     },
+     {
+      "value": "李运华",
+      "count": 13
+     },
+     {
+      "value": "王村",
+      "count": 11
+     },
+     {
+      "value": "李村",
+      "count": 10
+     },
+     {
+      "value": "唐伟",
+      "count": 9
+     },
+     {
+      "value": "张村",
+      "count": 9
+     },
+     {
+      "value": "王运华",
+      "count": 8
+     },
+     {
+      "value": "刘正春",
+      "count": 7
+     },
+     {
+      "value": "刘村",
+      "count": 7
+     },
+     {
+      "value": "肖国庆",
+      "count": 6
+     },
+     {
+      "value": "陈运华",
+      "count": 6
+     },
+     {
+      "value": "田运秋",
+      "count": 6
+     },
+     {
+      "value": "王运秋",
+      "count": 6
+     },
+     {
+      "value": "陈村",
+      "count": 6
+     },
+     {
+      "value": "黄村",
+      "count": 6
+     },
+     {
+      "value": "赵村",
+      "count": 6
+     },
+     {
+      "value": "孙村",
+      "count": 6
+     },
+     {
+      "value": "周村",
+      "count": 5
+     },
+     {
+      "value": "吴村",
+      "count": 5
+     },
+     {
+      "value": "郑村",
+      "count": 5
+     },
+     {
+      "value": "冯村",
+      "count": 5
+     },
+     {
+      "value": "唐紫微",
+      "count": 4
+     },
+     {
+      "value": "褚村",
+      "count": 4
+     },
+     {
+      "value": "卫村",
+      "count": 4
+     },
+     {
+      "value": "蒋村",
+      "count": 4
+     },
+     {
+      "value": "刘茺",
+      "count": 3
+     },
+     {
+      "value": "沈村",
+      "count": 3
+     },
+     {
+      "value": "韩村",
+      "count": 3
+     },
+     {
+      "value": "杨村",
+      "count": 3
+     },
+     {
+      "value": "朱村",
+      "count": 3
+     },
+     {
+      "value": "秦村",
+      "count": 3
+     },
+     {
+      "value": "朱继牛",
+      "count": 2
+     },
+     {
+      "value": "袁广洲",
+      "count": 2
+     },
+     {
+      "value": "邹红伟",
+      "count": 2
+     },
+     {
+      "value": "刘铁根",
+      "count": 2
+     },
+     {
+      "value": "瞿运秋",
+      "count": 2
+     },
+     {
+      "value": "陈社区",
+      "count": 2
+     },
+     {
+      "value": "李社区",
+      "count": 2
+     },
+     {
+      "value": "何金林",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "村（社区）",
+    "total_rows": 61395,
+    "filled": 299,
+    "nulls": 61096,
+    "distinct": 136,
+    "values": [
+     {
+      "value": "双江村",
+      "count": 28
+     },
+     {
+      "value": "高泉村",
+      "count": 18
+     },
+     {
+      "value": "关王村",
+      "count": 9
+     },
+     {
+      "value": "水口村",
+      "count": 8
+     },
+     {
+      "value": "三旺村",
+      "count": 7
+     },
+     {
+      "value": "田心村",
+      "count": 7
+     },
+     {
+      "value": "黄洲村",
+      "count": 6
+     },
+     {
+      "value": "高椅村",
+      "count": 6
+     },
+     {
+      "value": "天堂村",
+      "count": 6
+     },
+     {
+      "value": "长源村",
+      "count": 6
+     },
+     {
+      "value": "石坝村",
+      "count": 6
+     },
+     {
+      "value": "长雅村",
+      "count": 6
+     },
+     {
+      "value": "梓湖村",
+      "count": 6
+     },
+     {
+      "value": "花田村",
+      "count": 6
+     },
+     {
+      "value": "良桥村",
+      "count": 6
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "核心技术参数",
+    "total_rows": 61395,
+    "filled": 100,
+    "nulls": 61295,
+    "distinct": 1,
+    "values": [
+     {
+      "value": "1",
+      "count": 100
+     }
+    ]
+   },
+   {
+    "key": "桥梁名称",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 1934,
+    "range": [
+     "同心桥",
+     null
+    ],
+    "values": [
+     {
+      "value": "同心桥",
+      "count": 3
+     },
+     {
+      "value": "龙里屋桥",
+      "count": 2
+     },
+     {
+      "value": "老屋组桥",
+      "count": 2
+     },
+     {
+      "value": "新村桥",
+      "count": 2
+     },
+     {
+      "value": "胜利桥",
+      "count": 2
+     },
+     {
+      "value": "杨家桥",
+      "count": 2
+     },
+     {
+      "value": "将军桥",
+      "count": 2
+     },
+     {
+      "value": "高陂桥",
+      "count": 2
+     },
+     {
+      "value": "竹山桥",
+      "count": 2
+     },
+     {
+      "value": "人行桥",
+      "count": 2
+     },
+     {
+      "value": "新坝桥",
+      "count": 2
+     },
+     {
+      "value": "新屋组桥",
+      "count": 2
+     },
+     {
+      "value": "老湾桥",
+      "count": 2
+     },
+     {
+      "value": "龙潭桥",
+      "count": 2
+     },
+     {
+      "value": "老屋桥",
+      "count": 2
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "桥梁状态",
+    "total_rows": 61395,
+    "filled": 0,
+    "nulls": 61395,
+    "distinct": 0,
+    "values": []
+   },
+   {
+    "key": "桥梁编号",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 1951,
+    "range": [
+     "YXNQ155",
+     null
+    ],
+    "values": [
+     {
+      "value": "YXNQ155",
+      "count": 1
+     },
+     {
+      "value": "LLSNQ248",
+      "count": 1
+     },
+     {
+      "value": "YXNQ179",
+      "count": 1
+     },
+     {
+      "value": "LLSNQ247",
+      "count": 1
+     },
+     {
+      "value": "YXNQ180",
+      "count": 1
+     },
+     {
+      "value": "YXNQ176",
+      "count": 1
+     },
+     {
+      "value": "LLSNQ291",
+      "count": 1
+     },
+     {
+      "value": "LLSNQ246",
+      "count": 1
+     },
+     {
+      "value": "LLSNQ288",
+      "count": 1
+     },
+     {
+      "value": "LLSNQ289",
+      "count": 1
+     },
+     {
+      "value": "LLSNQ290",
+      "count": 1
+     },
+     {
+      "value": "LLSNQ292",
+      "count": 1
+     },
+     {
+      "value": "LLSNQ293",
+      "count": 1
+     },
+     {
+      "value": "LLSNQ294",
+      "count": 1
+     },
+     {
+      "value": "LLSNQ295",
+      "count": 1
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "水闸名称",
+    "total_rows": 61395,
+    "filled": 26,
+    "nulls": 61369,
+    "distinct": 25,
+    "values": [
+     {
+      "value": "新市水闸",
+      "count": 2
+     },
+     {
+      "value": "三星坝水闸",
+      "count": 1
+     },
+     {
+      "value": "付家水闸",
+      "count": 1
+     },
+     {
+      "value": "虎踞镇水闸",
+      "count": 1
+     },
+     {
+      "value": "江桥街道水闸",
+      "count": 1
+     },
+     {
+      "value": "酒埠江水库泄洪闸",
+      "count": 1
+     },
+     {
+      "value": "坪里园水闸",
+      "count": 1
+     },
+     {
+      "value": "边岸上水闸",
+      "count": 1
+     },
+     {
+      "value": "宏市水闸",
+      "count": 1
+     },
+     {
+      "value": "矮子岭水闸",
+      "count": 1
+     },
+     {
+      "value": "湘江风光带节制闸",
+      "count": 1
+     },
+     {
+      "value": "杨梅水闸",
+      "count": 1
+     },
+     {
+      "value": "下丫雀港水闸",
+      "count": 1
+     },
+     {
+      "value": "高泉水闸",
+      "count": 1
+     },
+     {
+      "value": "枫溪港水闸",
+      "count": 1
+     },
+     {
+      "value": "白石港主排口涵闸",
+      "count": 1
+     },
+     {
+      "value": "白石港活水排口涵闸",
+      "count": 1
+     },
+     {
+      "value": "船湾水闸",
+      "count": 1
+     },
+     {
+      "value": "麻石水闸",
+      "count": 1
+     },
+     {
+      "value": "龙下灌区水闸",
+      "count": 1
+     },
+     {
+      "value": "铁甲山桥水闸",
+      "count": 1
+     },
+     {
+      "value": "毛安里水闸",
+      "count": 1
+     },
+     {
+      "value": "井和水闸",
+      "count": 1
+     },
+     {
+      "value": "牛坪里水闸",
+      "count": 1
+     },
+     {
+      "value": "茅坪水闸",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "河流等级",
+    "total_rows": 61395,
+    "filled": 3000,
+    "nulls": 58395,
+    "distinct": 5,
+    "values": [
+     {
+      "value": "四级支流/溪港",
+      "count": 2676
+     },
+     {
+      "value": "三级支流",
+      "count": 301
+     },
+     {
+      "value": "二级支流",
+      "count": 17
+     },
+     {
+      "value": "一级支流",
+      "count": 5
+     },
+     {
+      "value": "干流",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "河流长度(km)",
+    "total_rows": 61395,
+    "filled": 3000,
+    "nulls": 58395,
+    "distinct": 2280,
+    "range": [
+     "2.317",
+     null
+    ],
+    "values": [
+     {
+      "value": "2.317",
+      "count": 5
+     },
+     {
+      "value": "0.063",
+      "count": 5
+     },
+     {
+      "value": "1.67",
+      "count": 5
+     },
+     {
+      "value": "1.579",
+      "count": 5
+     },
+     {
+      "value": "1.396",
+      "count": 5
+     },
+     {
+      "value": "1.36",
+      "count": 5
+     },
+     {
+      "value": "0.105",
+      "count": 4
+     },
+     {
+      "value": "2.681",
+      "count": 4
+     },
+     {
+      "value": "0.099",
+      "count": 4
+     },
+     {
+      "value": "0.087",
+      "count": 4
+     },
+     {
+      "value": "2.287",
+      "count": 4
+     },
+     {
+      "value": "0.085",
+      "count": 4
+     },
+     {
+      "value": "0.534",
+      "count": 4
+     },
+     {
+      "value": "2.023",
+      "count": 4
+     },
+     {
+      "value": "1.929",
+      "count": 4
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "现状照片",
+    "total_rows": 61395,
+    "filled": 1940,
+    "nulls": 59455,
+    "distinct": 1940,
+    "range": [
+     "704422050797717504,704422050923546624,704422051582052352,704422051787573248",
+     null
+    ],
+    "values": [
+     {
+      "value": "704422050797717504,704422050923546624,704422051582052352,704422051787573248",
+      "count": 1
+     },
+     {
+      "value": "704424609566427136",
+      "count": 1
+     },
+     {
+      "value": "704422075934181376,704422076370388992,704422076311668736,704422076810790912",
+      "count": 1
+     },
+     {
+      "value": "704424607146313728,704424608010340352",
+      "count": 1
+     },
+     {
+      "value": "704422076814985216,704422077850978304,704422077855172608,704422077901309952",
+      "count": 1
+     },
+     {
+      "value": "704422077104392192,704422073606342656,704422073606342657,704422074092881920",
+      "count": 1
+     },
+     {
+      "value": "704424621792823296",
+      "count": 1
+     },
+     {
+      "value": "704424607704156160",
+      "count": 1
+     },
+     {
+      "value": "704424621033654272",
+      "count": 1
+     },
+     {
+      "value": "704424621620856832",
+      "count": 1
+     },
+     {
+      "value": "704424621922846720",
+      "count": 1
+     },
+     {
+      "value": "704424622321305600",
+      "count": 1
+     },
+     {
+      "value": "704424622182893568",
+      "count": 1
+     },
+     {
+      "value": "704424622040287232",
+      "count": 1
+     },
+     {
+      "value": "704424622451329024",
+      "count": 1
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "管护联络人",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 717,
+    "range": [
+     "吴松岩",
+     null
+    ],
+    "values": [
+     {
+      "value": "吴松岩",
+      "count": 26
+     },
+     {
+      "value": "段秀文",
+      "count": 26
+     },
+     {
+      "value": "陈文强",
+      "count": 26
+     },
+     {
+      "value": "彭国顺",
+      "count": 20
+     },
+     {
+      "value": "王利",
+      "count": 19
+     },
+     {
+      "value": "杨菊花",
+      "count": 19
+     },
+     {
+      "value": "乐建军",
+      "count": 18
+     },
+     {
+      "value": "谭利佳",
+      "count": 18
+     },
+     {
+      "value": "严冰",
+      "count": 16
+     },
+     {
+      "value": "林青",
+      "count": 15
+     },
+     {
+      "value": "易雪合",
+      "count": 15
+     },
+     {
+      "value": "付中华",
+      "count": 15
+     },
+     {
+      "value": "刘湘",
+      "count": 15
+     },
+     {
+      "value": "李冬红",
+      "count": 14
+     },
+     {
+      "value": "朱晓林",
+      "count": 14
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "管理责任人",
+    "total_rows": 61395,
+    "filled": 0,
+    "nulls": 61395,
+    "distinct": 0,
+    "values": []
+   },
+   {
+    "key": "纬度",
+    "total_rows": 61395,
+    "filled": 3415,
+    "nulls": 57980,
+    "distinct": 2896,
+    "range": [
+     "27.777488",
+     null
+    ],
+    "values": [
+     {
+      "value": "27.777488",
+      "count": 7
+     },
+     {
+      "value": "24.5",
+      "count": 7
+     },
+     {
+      "value": "26.567",
+      "count": 6
+     },
+     {
+      "value": "24.55",
+      "count": 6
+     },
+     {
+      "value": "23.215",
+      "count": 5
+     },
+     {
+      "value": "24.8",
+      "count": 5
+     },
+     {
+      "value": "24.481",
+      "count": 5
+     },
+     {
+      "value": "25.2",
+      "count": 5
+     },
+     {
+      "value": "23.01",
+      "count": 5
+     },
+     {
+      "value": "26.582",
+      "count": 4
+     },
+     {
+      "value": "26.569",
+      "count": 4
+     },
+     {
+      "value": "26.566",
+      "count": 4
+     },
+     {
+      "value": "26.579",
+      "count": 4
+     },
+     {
+      "value": "25.108",
+      "count": 4
+     },
+     {
+      "value": "25.061",
+      "count": 4
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "组",
+    "total_rows": 61395,
+    "filled": 683,
+    "nulls": 60712,
+    "distinct": 334,
+    "values": [
+     {
+      "value": "",
+      "count": 42
+     },
+     {
+      "value": "新屋",
+      "count": 19
+     },
+     {
+      "value": "老屋",
+      "count": 10
+     },
+     {
+      "value": "上升",
+      "count": 6
+     },
+     {
+      "value": "仓下",
+      "count": 6
+     },
+     {
+      "value": "提里",
+      "count": 6
+     },
+     {
+      "value": "朱家",
+      "count": 5
+     },
+     {
+      "value": "上屋组",
+      "count": 5
+     },
+     {
+      "value": "龙富",
+      "count": 5
+     },
+     {
+      "value": "高塘",
+      "count": 5
+     },
+     {
+      "value": "黄丰",
+      "count": 4
+     },
+     {
+      "value": "李家",
+      "count": 4
+     },
+     {
+      "value": "排坊",
+      "count": 4
+     },
+     {
+      "value": "上新",
+      "count": 4
+     },
+     {
+      "value": "堤上",
+      "count": 4
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "经度",
+    "total_rows": 61395,
+    "filled": 3415,
+    "nulls": 57980,
+    "distinct": 2861,
+    "range": [
+     "113.0833333",
+     null
+    ],
+    "values": [
+     {
+      "value": "113.0833333",
+      "count": 12
+     },
+     {
+      "value": "113.627375",
+      "count": 8
+     },
+     {
+      "value": "113.1",
+      "count": 7
+     },
+     {
+      "value": "113.3666667",
+      "count": 6
+     },
+     {
+      "value": "113.371",
+      "count": 5
+     },
+     {
+      "value": "113.031",
+      "count": 5
+     },
+     {
+      "value": "113.215",
+      "count": 4
+     },
+     {
+      "value": "113.198",
+      "count": 4
+     },
+     {
+      "value": "113.255",
+      "count": 4
+     },
+     {
+      "value": "113.163",
+      "count": 4
+     },
+     {
+      "value": "113.083",
+      "count": 4
+     },
+     {
+      "value": "113.045",
+      "count": 4
+     },
+     {
+      "value": "112.817",
+      "count": 4
+     },
+     {
+      "value": "113.25",
+      "count": 3
+     },
+     {
+      "value": "113.4219444",
+      "count": 3
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "结构材料",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 5,
+    "values": [
+     {
+      "value": "钢筋混凝土",
+      "count": 1076
+     },
+     {
+      "value": "砖石",
+      "count": 661
+     },
+     {
+      "value": "混合",
+      "count": 206
+     },
+     {
+      "value": "钢材",
+      "count": 5
+     },
+     {
+      "value": "竹木",
+      "count": 3
+     }
+    ]
+   },
+   {
+    "key": "结构类型",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 3,
+    "values": [
+     {
+      "value": "梁桥",
+      "count": 913
+     },
+     {
+      "value": "拱桥",
+      "count": 854
+     },
+     {
+      "value": "其他",
+      "count": 184
+     }
+    ]
+   },
+   {
+    "key": "编号",
+    "total_rows": 61395,
+    "filled": 43,
+    "nulls": 61352,
+    "distinct": 43,
+    "values": [
+     {
+      "value": "KS026",
+      "count": 1
+     },
+     {
+      "value": "KS012",
+      "count": 1
+     },
+     {
+      "value": "KS002",
+      "count": 1
+     },
+     {
+      "value": "KS020",
+      "count": 1
+     },
+     {
+      "value": "KS004",
+      "count": 1
+     },
+     {
+      "value": "KS001",
+      "count": 1
+     },
+     {
+      "value": "KS003",
+      "count": 1
+     },
+     {
+      "value": "KS005",
+      "count": 1
+     },
+     {
+      "value": "KS006",
+      "count": 1
+     },
+     {
+      "value": "KS007",
+      "count": 1
+     },
+     {
+      "value": "KS014",
+      "count": 1
+     },
+     {
+      "value": "KS008",
+      "count": 1
+     },
+     {
+      "value": "KS009",
+      "count": 1
+     },
+     {
+      "value": "KS010",
+      "count": 1
+     },
+     {
+      "value": "KS011",
+      "count": 1
+     },
+     {
+      "value": "KS025",
+      "count": 1
+     },
+     {
+      "value": "KS013",
+      "count": 1
+     },
+     {
+      "value": "KS015",
+      "count": 1
+     },
+     {
+      "value": "KS030",
+      "count": 1
+     },
+     {
+      "value": "KS016",
+      "count": 1
+     },
+     {
+      "value": "KS017",
+      "count": 1
+     },
+     {
+      "value": "KS018",
+      "count": 1
+     },
+     {
+      "value": "KS031",
+      "count": 1
+     },
+     {
+      "value": "KS021",
+      "count": 1
+     },
+     {
+      "value": "KS022",
+      "count": 1
+     },
+     {
+      "value": "KS023",
+      "count": 1
+     },
+     {
+      "value": "KS024",
+      "count": 1
+     },
+     {
+      "value": "KS027",
+      "count": 1
+     },
+     {
+      "value": "KS028",
+      "count": 1
+     },
+     {
+      "value": "KS029",
+      "count": 1
+     },
+     {
+      "value": "hgcyyq2",
+      "count": 1
+     },
+     {
+      "value": "hgcyyq3",
+      "count": 1
+     },
+     {
+      "value": "hgcyyq4",
+      "count": 1
+     },
+     {
+      "value": "LJXQ1",
+      "count": 1
+     },
+     {
+      "value": "LJXQ2",
+      "count": 1
+     },
+     {
+      "value": "LJXQ3",
+      "count": 1
+     },
+     {
+      "value": "LJXQ4",
+      "count": 1
+     },
+     {
+      "value": "LJXQ5",
+      "count": 1
+     },
+     {
+      "value": "LJXQ6",
+      "count": 1
+     },
+     {
+      "value": "LJXQ7",
+      "count": 1
+     },
+     {
+      "value": "LJXQ8",
+      "count": 1
+     },
+     {
+      "value": "LJFW10",
+      "count": 1
+     },
+     {
+      "value": "KS019",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "联络电话",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 737,
+    "range": [
+     "15111339267",
+     null
+    ],
+    "values": [
+     {
+      "value": "15111339267",
+      "count": 26
+     },
+     {
+      "value": "15367192262",
+      "count": 26
+     },
+     {
+      "value": "18507416209",
+      "count": 25
+     },
+     {
+      "value": "18974160177",
+      "count": 22
+     },
+     {
+      "value": "19173392329",
+      "count": 20
+     },
+     {
+      "value": "15364222576",
+      "count": 19
+     },
+     {
+      "value": "15886359766",
+      "count": 19
+     },
+     {
+      "value": "18073340944",
+      "count": 18
+     },
+     {
+      "value": "15974388993",
+      "count": 16
+     },
+     {
+      "value": "15207427213",
+      "count": 15
+     },
+     {
+      "value": "15096359106",
+      "count": 15
+     },
+     {
+      "value": "18670780770",
+      "count": 15
+     },
+     {
+      "value": "13357338235",
+      "count": 15
+     },
+     {
+      "value": "18007337645",
+      "count": 14
+     },
+     {
+      "value": "18007337635",
+      "count": 14
+     }
+    ],
+    "truncated": true
+   },
+   {
+    "key": "运行状态",
+    "total_rows": 61395,
+    "filled": 100,
+    "nulls": 61295,
+    "distinct": 1,
+    "values": [
+     {
+      "value": "正常",
+      "count": 100
+     }
+    ]
+   },
+   {
+    "key": "问题描述",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 4,
+    "values": [
+     {
+      "value": "",
+      "count": 1948
+     },
+     {
+      "value": "太平桥社区荷花桥(安置房后与响塘相连)已修建有20-30年时间，去年还有车辆掉到河里，因自建技术不成熟且没有防护措施，存在安全隐患;",
+      "count": 1
+     },
+     {
+      "value": "太平桥社区荷花桥(安置房后与响塘相连)已修建有20-30年时间，去年还有车辆掉到河里，因自建技术不成熟且没有防护措施，存在安全隐患。",
+      "count": 1
+     },
+     {
+      "value": "太平桥桥(与龙头铺相连)1971年修建，以前因重型车辆碾压还设置有限高，存在时间久且没有防护措施，存在安全隐患。",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "隐患程度",
+    "total_rows": 61395,
+    "filled": 1951,
+    "nulls": 59444,
+    "distinct": 4,
+    "values": [
+     {
+      "value": "轻微缺损",
+      "count": 749
+     },
+     {
+      "value": "中等缺损",
+      "count": 539
+     },
+     {
+      "value": "严重缺损",
+      "count": 349
+     },
+     {
+      "value": "无",
+      "count": 314
+     }
+    ]
+   },
+   {
+    "key": "隐患类型",
+    "total_rows": 61395,
+    "filled": 299,
+    "nulls": 61096,
+    "distinct": 68,
+    "values": [
+     {
+      "value": "临河隐患",
+      "count": 80
+     },
+     {
+      "value": "临河山洪",
+      "count": 16
+     },
+     {
+      "value": "湘江支流漫溢",
+      "count": 13
+     },
+     {
+      "value": "溪谷山洪",
+      "count": 13
+     },
+     {
+      "value": "坡面汇流山洪",
+      "count": 12
+     },
+     {
+      "value": "河道阻水山洪",
+      "count": 11
+     },
+     {
+      "value": "山区沟谷山洪",
+      "count": 11
+     },
+     {
+      "value": "坡面山洪",
+      "count": 10
+     },
+     {
+      "value": "河道淤堵山洪",
+      "count": 9
+     },
+     {
+      "value": "山区山洪",
+      "count": 8
+     },
+     {
+      "value": "沟谷泥石流山洪",
+      "count": 8
+     },
+     {
+      "value": "临河漫溢山洪",
+      "count": 8
+     },
+     {
+      "value": "小型河漫溢",
+      "count": 7
+     },
+     {
+      "value": "丘陵山洪",
+      "count": 7
+     },
+     {
+      "value": "临河+滑坡复合型",
+      "count": 6
+     },
+     {
+      "value": "深山山洪",
+      "count": 4
+     },
+     {
+      "value": "河道山洪",
+      "count": 3
+     },
+     {
+      "value": "湘江支流山洪",
+      "count": 3
+     },
+     {
+      "value": "高海拔山洪",
+      "count": 3
+     },
+     {
+      "value": "沟谷山洪",
+      "count": 3
+     },
+     {
+      "value": "边坡山洪",
+      "count": 3
+     },
+     {
+      "value": "冲沟山洪",
+      "count": 2
+     },
+     {
+      "value": "渌水支流漫溢",
+      "count": 2
+     },
+     {
+      "value": "渌水支流山洪",
+      "count": 2
+     },
+     {
+      "value": "淤堵山洪",
+      "count": 2
+     },
+     {
+      "value": "山区汇流山洪",
+      "count": 2
+     },
+     {
+      "value": "酒埠江水库周边山洪",
+      "count": 2
+     },
+     {
+      "value": "深山山洪滑坡",
+      "count": 2
+     },
+     {
+      "value": "山区河道山洪",
+      "count": 2
+     },
+     {
+      "value": "洣水支流漫溢",
+      "count": 2
+     },
+     {
+      "value": "小型山洪",
+      "count": 2
+     },
+     {
+      "value": "丘陵河道山洪",
+      "count": 2
+     },
+     {
+      "value": "滑坡+山洪复合型",
+      "count": 2
+     },
+     {
+      "value": "沔水支流泥石流山洪",
+      "count": 2
+     },
+     {
+      "value": "城郊山洪",
+      "count": 2
+     },
+     {
+      "value": "地灾隐患",
+      "count": 1
+     },
+     {
+      "value": "库区山洪+滑坡",
+      "count": 1
+     },
+     {
+      "value": "山洪+小型泥石流",
+      "count": 1
+     },
+     {
+      "value": "河道漫溢",
+      "count": 1
+     },
+     {
+      "value": "淤堵漫溢",
+      "count": 1
+     },
+     {
+      "value": "渌水干流山洪",
+      "count": 1
+     },
+     {
+      "value": "库区山洪",
+      "count": 1
+     },
+     {
+      "value": "山洪+泥石流",
+      "count": 1
+     },
+     {
+      "value": "深山泥石流山洪",
+      "count": 1
+     },
+     {
+      "value": "洣水干流漫溢",
+      "count": 1
+     },
+     {
+      "value": "洣水下游漫溢",
+      "count": 1
+     },
+     {
+      "value": "汇流山洪",
+      "count": 1
+     },
+     {
+      "value": "洣水支流山洪",
+      "count": 1
+     },
+     {
+      "value": "河道漫溢山洪",
+      "count": 1
+     },
+     {
+      "value": "洮水水库周边山洪",
+      "count": 1
+     },
+     {
+      "value": "洣水干流山洪",
+      "count": 1
+     },
+     {
+      "value": "下游漫溢山洪",
+      "count": 1
+     },
+     {
+      "value": "深山汇流山洪",
+      "count": 1
+     },
+     {
+      "value": "临河漫溢",
+      "count": 1
+     },
+     {
+      "value": "洣水支流淤堵山洪",
+      "count": 1
+     },
+     {
+      "value": "深山滑坡山洪",
+      "count": 1
+     },
+     {
+      "value": "城区周边山洪",
+      "count": 1
+     },
+     {
+      "value": "罗霄山区山洪",
+      "count": 1
+     },
+     {
+      "value": "沔水干流漫溢",
+      "count": 1
+     },
+     {
+      "value": "原始林区山洪",
+      "count": 1
+     },
+     {
+      "value": "湘江干流山洪",
+      "count": 1
+     },
+     {
+      "value": "城区低洼内涝",
+      "count": 1
+     },
+     {
+      "value": "城郊边坡山洪",
+      "count": 1
+     },
+     {
+      "value": "城区低洼山洪",
+      "count": 1
+     },
+     {
+      "value": "城区内涝山洪",
+      "count": 1
+     },
+     {
+      "value": "城区边坡山洪",
+      "count": 1
+     },
+     {
+      "value": "内河漫溢山洪",
+      "count": 1
+     },
+     {
+      "value": "路基塌陷山洪隐患",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "key": "面积",
+    "total_rows": 61395,
+    "filled": 171,
+    "nulls": 61224,
+    "distinct": 158,
+    "values": [
+     {
+      "value": "39970.66",
+      "count": 4
+     },
+     {
+      "value": "39970.68",
+      "count": 3
+     },
+     {
+      "value": "39970.65",
+      "count": 2
+     },
+     {
+      "value": "39970.84",
+      "count": 2
+     },
+     {
+      "value": "39970.64",
+      "count": 2
+     },
+     {
+      "value": "39970.67",
+      "count": 2
+     },
+     {
+      "value": "39971.56",
+      "count": 2
+     },
+     {
+      "value": "39970.63",
+      "count": 2
+     },
+     {
+      "value": "39970.69",
+      "count": 2
+     },
+     {
+      "value": "39973.37",
+      "count": 2
+     },
+     {
+      "value": "0.272463825326893",
+      "count": 1
+     },
+     {
+      "value": "1.2800917247806",
+      "count": 1
+     },
+     {
+      "value": "0.372322039256166",
+      "count": 1
+     },
+     {
+      "value": "0.766745612495226",
+      "count": 1
+     },
+     {
+      "value": "0.178476772296644",
+      "count": 1
+     }
+    ],
+    "truncated": true
+   }
+  ]
+ }
+}

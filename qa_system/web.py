@@ -14,16 +14,18 @@ from .app import format_error, open_db_session, open_demo_session
 from .config import Config
 from .db import problem_condition, review_condition
 from .engine import execute
+from .memory import Conversation
 
 PAGE_PATH = Path(__file__).parent / "frontend" / "index.html"
 
 # ---------------------------------------------------------------------------
 # 多轮对话记忆：网页每个请求各自开数据库连接，但上下文要跨请求保留。
-# 按 session_id（前端每次打开页面生成一个）存上一问的口径/实体快照，
+# 按 session_id（前端每次打开页面生成一个）存对话历史，
 # 30 分钟无活动自动清理，避免内存无限增长。
 # ---------------------------------------------------------------------------
 # tuple 第 3 位是 last_list：最近一次列表的桥名顺序（「导航到第N座」承接用）
-_CONTEXTS: dict[str, tuple[float, dict[str, Any], list[str] | None]] = {}
+# tuple 第 4 位是 history：完整对话历史（Agent 意图理解的输入之一）
+_CONTEXTS: dict[str, tuple[float, dict[str, Any], list[str] | None, list[dict[str, Any]]]] = {}
 _CONTEXT_TTL = 1800.0
 _CONTEXT_MAX = 200
 
@@ -32,11 +34,22 @@ def _get_context(session_id: str) -> dict[str, Any] | None:
     item = _CONTEXTS.get(session_id)
     if item is None:
         return None
-    ts, ctx, last_list = item
+    ts, ctx, last_list, history = item
     if time.time() - ts > _CONTEXT_TTL:
         _CONTEXTS.pop(session_id, None)
         return None
     return ctx
+
+
+def _get_history(session_id: str) -> Conversation:
+    """取会话的对话历史；过期或不存在返回空历史。"""
+    item = _CONTEXTS.get(session_id)
+    if item is None:
+        return Conversation()
+    if time.time() - item[0] > _CONTEXT_TTL:
+        _CONTEXTS.pop(session_id, None)
+        return Conversation()
+    return Conversation.from_list(item[3])
 
 
 def _get_last_list(session_id: str) -> list[str] | None:
@@ -48,18 +61,25 @@ def _get_last_list(session_id: str) -> list[str] | None:
     return item[2]
 
 
-def _set_context(session_id: str, ctx: dict[str, Any] | None, last_list: list[str] | None = None) -> None:
+def _set_context(
+    session_id: str,
+    ctx: dict[str, Any] | None,
+    last_list: list[str] | None = None,
+    history: list[dict[str, Any]] | None = None,
+) -> None:
     prev = _CONTEXTS.get(session_id)
     if last_list is None and prev:
         last_list = prev[2]  # 本问没有新列表时保留上一问的列表顺序
-    if not ctx and last_list is None:
+    if history is None and prev:
+        history = prev[3]
+    if not ctx and last_list is None and not history:
         _CONTEXTS.pop(session_id, None)
         return
     if len(_CONTEXTS) >= _CONTEXT_MAX:
         # 挤掉最早过期的会话
         oldest = min(_CONTEXTS, key=lambda k: _CONTEXTS[k][0])
         _CONTEXTS.pop(oldest, None)
-    _CONTEXTS[session_id] = (time.time(), ctx, last_list)
+    _CONTEXTS[session_id] = (time.time(), ctx, last_list, history or [])
 
 
 def collect_stats(cfg: Config, source: str) -> dict[str, Any]:
@@ -157,8 +177,17 @@ class Handler(BaseHTTPRequestHandler):
                 # 之前这里直接调 parse + run_query，导致网页端完全绕过了兜底逻辑。
                 session_id = str(payload.get("session_id") or "default")
                 session.last_list = _get_last_list(session_id)
-                data = session.resolve(question, context=_get_context(session_id))
-                _set_context(session_id, data.get("context"), data.get("last_list"))
+                data = session.resolve(
+                    question,
+                    context=_get_context(session_id),
+                    history=_get_history(session_id),
+                )
+                _set_context(
+                    session_id,
+                    data.get("context"),
+                    data.get("last_list"),
+                    data.get("history"),
+                )
                 payload_out = {
                     "answer": data["answer"],
                     "navigation": data.get("navigation"),
@@ -171,6 +200,9 @@ class Handler(BaseHTTPRequestHandler):
                     "model_elapsed": data["model_elapsed"],
                     "route": data["route"],
                     "elapsed": data["elapsed"],
+                    # 解析提示（如「未能识别条件X，已按全部桥梁统计」）：网页端必须可见，
+                    # 否则用户看到全库数字却不知道系统没听懂
+                    "notes": data.get("notes") or [],
                 }
             finally:
                 session.close()

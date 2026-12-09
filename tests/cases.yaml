@@ -110,6 +110,12 @@ parse:
     intent: count
     sql_has: ["remedyPlan", "LIKE"]
 
+  # 处置方案值必须过白名单校验
+  - q: 处置方案是加固维修的桥梁有哪些
+    filters_contain: ["处置方案=加固维修"]
+  - q: 处置方案是加宽的桥梁
+    sql_not: ["remedyPlan"]
+
   # ---- 回归：六种口径 ------------------------------------------------
   - q: 查出来有问题的桥梁有哪些
     intent: list
@@ -339,6 +345,25 @@ parse:
     intent: group
     filters_contain: ["桥梁名称"]
 
+  # 整治进度（remedyProgress：未启动/已启动/已完成）
+  - q: 还没有整治的桥梁有哪些
+    intent: list
+    remedy_progress: 未启动
+
+  - q: 已完成整治的桥梁有多少座
+    intent: count
+    remedy_progress: 已完成
+
+  - q: 整治中的桥梁
+    intent: list
+    remedy_progress: 已启动
+
+  # 追问承接：整治进度口径可继承
+  - q: 那醴陵市呢
+    intent: count
+    context_of: 还没有整治的桥梁有多少座
+    remedy_progress: 未启动
+
   # 「需要修复」= 有问题口径（智能引导推荐的问法）
   - q: 醴陵市需要修复的桥梁有多少座
     intent: count
@@ -350,6 +375,29 @@ parse:
 
   - q: 显示全部
     intent: out_of_scope
+
+  # 人名提取必须过索引校验：动词搭配（需要维护）不能被抓成人名
+  - q: 需要维护的桥有多少座
+    manager: null
+  - q: 凌新辉管理了哪些桥梁
+    manager: 凌新辉
+  # 取反/比较类问法：模型主通道 + 校验层（模型离线时由确定性取反兜底）
+  - q: 非混凝土的呢
+    context_of: 结构材料为钢筋混凝土的桥梁
+    filters_contain: ["结构材料≠钢筋混凝土"]
+    sql_has: ["IS DISTINCT FROM"]
+  - q: 非混凝土的桥梁有哪些
+    filters_contain: ["结构材料≠钢筋混凝土"]
+  - q: 拱桥以外的桥梁有哪些
+    filters_contain: ["结构类型≠拱桥"]
+  - q: 2000年以后建的桥梁有哪些
+    sql_has: ["buildYear", ">"]
+  - q: 整治进度不是未启动的桥梁有多少座
+    sql_has: ["remedyProgress", "IS DISTINCT FROM"]
+  - q: 那石峰区呢
+    context_of: 醴陵市的桥梁有哪些
+    intent: list
+    filters_contain: ["石峰区"]
 
 answer:
 
@@ -416,3 +464,11 @@ answer:
 
   - q: 问题和异常有什么区别
     expect: "这几个口径不一样"
+
+  # 隐患程度带字段前缀的写法（值域经 vocab 归一）
+  - q: 隐患程度为严重的桥梁
+    expect: "隐患程度=严重缺损"
+  - q: 隐患程度为严重缺损的桥梁
+    expect: "隐患程度=严重缺损"
+  - q: 缺损程度是中度的桥
+    expect: "缺损程度=中等缺损"

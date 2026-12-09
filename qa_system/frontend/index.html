@@ -143,6 +143,7 @@
 }
 .nav-btn:active { opacity: 0.85; }
 .sql { margin-top: 9px; font-size: 11.5px; color: var(--muted); }
+  .notes { margin-top: 8px; font-size: 12px; color: #b45309; background: rgba(245, 158, 11, 0.08); border-radius: 8px; padding: 6px 9px; }
   details.sql summary { cursor: pointer; color: var(--accent); }
   details.sql pre {
     background: #f8fafc; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px;
@@ -304,6 +305,12 @@ function addMessage(role, text, extra) {
       bar.append(chip);
     });
     bubble.append(bar);
+  }
+  if (extra && extra.notes && extra.notes.length) {
+    const hint = document.createElement('div');
+    hint.className = 'notes';
+    hint.textContent = '⚠ ' + extra.notes.join('；');
+    bubble.append(hint);
   }
   if (extra && extra.sql) {
     const d = document.createElement('details');

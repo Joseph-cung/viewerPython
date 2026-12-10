@@ -1,41 +1,15 @@
 # ============================================================================
-# 数据库连接配置
+# 数据库 schema 兼容配置
 #
-# 切换环境：改 active 一行。
-# 换地址/账号：改对应 connection 的字段。
-# 密码不要写在会进版本库的文件里 —— 用 ${VAR} 走环境变量，或写到
-# 同目录的 database.local.yaml（已 gitignore）。
-#
-# 环境变量 QA_HOST / QA_PORT / QA_DB / QA_USER / QA_PASSWORD 优先级最高，
-# 可用于临时覆盖或容器部署。
+# 切换环境只改项目根目录 .env 的 QA_DB_PROFILE=local|test|prod；
+# 本地直接运行 python main.py 与 docker compose 都会自动读取该 .env。
+# 连接参数唯一定义在 qa_system/config.py 的 DB_CONFIG（不在本文件写 host/port/user/password）。
+# 单项临时覆盖：QA_HOST / QA_PORT / QA_DB / QA_USER / QA_PASSWORD / QA_TABLE ...
+# 查看生效配置：python main.py config（看「连接来源」那行）
 # ============================================================================
 
-active: local
-
-connections:
-
-  # ---- 本机 ------------------------------------------------------------
-  local:
-    host: 127.0.0.1
-    port: 5432
-    dbname: viewer_server
-    user: postgres
-    password: airsat_pass
-    project_code: NCQL
-
-  # ---- 公司内网数据库 --------------------------------------------------
-  # 把 host 换成实际地址即可；密码建议走环境变量
-  intranet:
-    host: 10.0.0.20
-    port: 5432
-    dbname: viewer_server
-    user: postgres
-    password: "${QA_DB_PASSWORD}"
-    project_code: NCQL
-
-# 表结构（一般不用改）
 schema:
-  table: public.quick_reporting
-  important_table: public.important_target
+  table: public.important_target
+  important_table: ""
   project_column: project_code
   connect_timeout: 5

@@ -139,12 +139,40 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         pass
 
+    def _cors_headers(self) -> None:
+        """跨域响应头：前端 NCQL 面板用完整 URL 直连本服务时需要。
+
+        回显请求 Origin（而非固定 *），本地 3000 / 局域网 IP / 线上同源都能通过
+        浏览器 CORS 校验；无 Origin 的 curl/同源请求回显 *。
+        """
+        origin = self.headers.get("Origin")
+        self.send_header("Access-Control-Allow-Origin", origin or "*")
+        self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-API-KEY")
+        self.send_header("Access-Control-Max-Age", "86400")
+
     def _send(self, status: int, body: bytes, content_type: str) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self._cors_headers()
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            # 客户端轮询时中途断开是正常现象，不吞掉会刷堆栈、误导排障。
+            pass
+
+    def do_OPTIONS(self) -> None:
+        """浏览器 CORS 预检：POST + application/json 会先发 OPTIONS，必须放行。"""
+        try:
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self._cors_headers()
+            self.end_headers()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
 
     def _send_stream(self, gen) -> None:
         """流式响应：模型逐段生成，逐段推给前端（能力自述等自由文本）。

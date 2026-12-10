@@ -24,10 +24,19 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from qa_system.config import Config  # noqa: E402
+
+# 连接参数唯一源在 qa_system/config.py 的 DB_CONFIG，经 Config.from_env() 读取；
+# PGBIN/PGDATA 是便携版 PostgreSQL 的安装路径，不是连接信息，保留在此。
+_cfg = Config.from_env()
 PGBIN = Path(r"C:\Users\RC\pgsql\bin")
 SQL = ROOT / "scripts" / "init_db.sql"
-DBNAME = "viewer_server"
-PGPASSWORD = "airsat_pass"
+DBNAME = _cfg.dbname
+PGHOST = _cfg.host
+PGPORT = str(_cfg.port)
+PGUSER = _cfg.user
+PGPASSWORD = _cfg.password
 
 # 优先用项目根目录的导出文件，其次用 IDE 目录里的那份
 _CSV_CANDIDATES = [
@@ -42,7 +51,7 @@ PGDATA = Path(r"C:\Users\RC\pgsql\data")
 
 def psql(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [str(PGBIN / "psql.exe"), "-h", "127.0.0.1", "-p", "5432", "-U", "postgres", *args],
+        [str(PGBIN / "psql.exe"), "-h", PGHOST, "-p", PGPORT, "-U", PGUSER, *args],
         env=ENV, capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
 
@@ -52,7 +61,7 @@ def start_detached() -> bool:
     import time
 
     subprocess.Popen(
-        [str(PGBIN / "postgres.exe"), "-D", str(PGDATA), "-p", "5432"],
+        [str(PGBIN / "postgres.exe"), "-D", str(PGDATA), "-p", PGPORT],
         creationflags=0x00000008,  # DETACHED_PROCESS
         close_fds=True,
         stdin=subprocess.DEVNULL,

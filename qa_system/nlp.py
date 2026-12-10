@@ -907,17 +907,27 @@ def _parse_rules(
 
     coord_val = None
     m = _COORD_RE.search(q)
-    if m and cfg.important_table and roles.json_column and json_ok:
+    if m and roles.json_column and json_ok:
         coord_val = (m.group(1), m.group(2))
         coord_field = "纬度" if m.group(1) == "纬度" else "经度"
         val = m.group(2)
-        plan.filters.append(Filter(
-            f"({json_col} ->> 'bridgeCode') IN (SELECT i.fields ->> '桥梁编号' "
-            f"FROM {cfg.important_table} i WHERE i.{cfg.project_column} = %s "
-            f"AND ((i.fields ->> '{coord_field}') = %s OR (i.fields ->> '{coord_field}') LIKE %s))",
-            (cfg.project_code, val, f"{val}%"),
-            f"{coord_field}={val}",
-        ))
+        if cfg.important_table:
+            # 主表为 quick_reporting：跨表按编号关联 important_target
+            plan.filters.append(Filter(
+                f"({json_col} ->> 'bridgeCode') IN (SELECT i.fields ->> '桥梁编号' "
+                f"FROM {cfg.important_table} i WHERE i.{cfg.project_column} = %s "
+                f"AND ((i.fields ->> '{coord_field}') = %s OR (i.fields ->> '{coord_field}') LIKE %s))",
+                (cfg.project_code, val, f"{val}%"),
+                f"{coord_field}={val}",
+            ))
+        else:
+            # 主表已是 important_target：经纬度就在本表 fields 的中文键里
+            plan.filters.append(Filter(
+                f"(NULLIF({json_col} ->> '{coord_field}', '')::numeric = %s::numeric "
+                f"OR ({json_col} ->> '{coord_field}') LIKE %s)",
+                (val, f"{val}%"),
+                f"{coord_field}={val}",
+            ))
         if plan.intent in {"count", "list"}:
             plan.intent = "list"
 
@@ -1110,7 +1120,7 @@ def _parse_rules(
             if not (_REVIEW_DONE_RE.search(stripped) or _REVIEW_NOT_RE.search(stripped)):
                 plan.review = None
 
-    if plan.review is not None and not roles.review_column:
+    if plan.review is not None and not roles.review_column and not roles.json_column:
         plan.notes.append("未识别到核查状态字段，已忽略“核查”条件；请用 QA_REVIEW_COLUMN 指定")
         plan.review = None
 
@@ -1184,8 +1194,14 @@ def parse(
     # （如“鸭颇桥有什么问题”规则按错别字匹配到鸭婆桥，模型却可能当成全表“有问题”筛选）
     rule_has_bridge = has_named_bridge(plan)
     rule_has_manager = has_manager_filter(plan)
+    # 手机号反查与坐标定位是确定性识别（正则锁定具体号码/经纬度），
+    # 模型常把它们误读成普通列表/无关，必须保留规则结果。
+    rule_phone_owner = plan.intent == "phone_owner" and bool(plan.phone)
+    rule_has_coord_filter = any(f.label.startswith(("纬度=", "经度=", "坐标=")) for f in plan.filters)
     fb = fallback(question, plan, cfg, roles, index)
     _record_llm(plan, fb)
+    if rule_phone_owner or rule_has_coord_filter:
+        return plan
     if fb.used and fb.plan is not None:
         _record_llm(fb.plan, fb)
         # 模型说「无关」但规则认为相关时，保留规则结果：

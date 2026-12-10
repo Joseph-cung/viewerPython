@@ -47,33 +47,45 @@ def _important_join(cfg: Config, roles: Roles) -> tuple[str, list[Any]]:
 
 
 def _manager_condition(cfg: Config, roles: Roles, manager: str) -> tuple[str, list[Any]]:
-    """管护人筛选：优先使用 important_target 的“管护联络人”。"""
+    """管护人筛选：管护联络人在 important_target.fields 的中文键里。
+
+    主表已是 important_target 时（important_table 留空），直接读本表 fields；
+    否则退回跨表子查询（主表为 quick_reporting 的旧部署）。
+    """
     if not roles.json_column:
         return "", []
-    fallback = f"(q.{roles.json_column} ->> 'managerName') = %s"
+    jc = roles.json_column
+    # 本表 fields 里就有管护联络人（主表=important_target 时走这条）
+    direct = f"(q.{jc} ->> '{IMPORTANT_MANAGER_KEY}') = %s"
     if not cfg.important_table:
-        return fallback, [manager]
+        return direct, [manager]
 
-    code_expr = f"(q.{roles.json_column} ->> '{_json_code_key(cfg)}')"
+    code_expr = f"(q.{jc} ->> '{_json_code_key(cfg)}')"
     condition = (
         f"({code_expr} IN ("
         f"SELECT i.fields ->> '{IMPORTANT_CODE_KEY}' FROM {cfg.important_table} i "
         f"WHERE i.{cfg.project_column} = %s "
         f"AND i.fields ->> '{IMPORTANT_MANAGER_KEY}' = %s"
-        f") OR {fallback})"
+        f") OR (q.{jc} ->> '{IMPORTANT_MANAGER_KEY}') = %s)"
     )
     return condition, [cfg.project_code, manager, manager]
 
 
 def _abandoned_condition(cfg: Config, roles: Roles, abandoned: bool) -> tuple[str, list[Any]]:
-    """废弃/在用筛选：important_target 的「是否废弃」字段，独立子查询不依赖 join。
+    """废弃/在用筛选：读「是否废弃」字段（主表=important_target 时即本表 fields）。
 
-    库里多数要素没有登记该字段，未登记一律按「在用」处理：
-    废弃 = 编号出现在「是否废弃=是」名单里；在用 = 不在其中。
+    未登记该字段一律按「在用」处理：
+    废弃 = 是否废弃='是'；在用 = 该字段不是'是'（含空/NULL）。
     """
-    if not cfg.important_table or not roles.json_column:
+    if not roles.json_column:
         return "", []
-    code_expr = f"(q.{roles.json_column} ->> '{_json_code_key(cfg)}')"
+    jc = roles.json_column
+    if not cfg.important_table:
+        # 主表已是 important_target，直接读本表 fields
+        expr = f"NULLIF(q.{jc} ->> '是否废弃', '') = '是'"
+        return (expr if abandoned else f"(NOT {expr})"), []
+
+    code_expr = f"(q.{jc} ->> '{_json_code_key(cfg)}')"
     sub = (
         f"SELECT i.fields ->> '{IMPORTANT_CODE_KEY}' FROM {cfg.important_table} i "
         f"WHERE i.{cfg.project_column} = %s "
@@ -236,8 +248,21 @@ def build_query(
     join_sql, join_params = _important_join(cfg, roles)
 
     if plan.intent == "phone_owner":
-        # 手机号反查：按 important_target 的「联络电话」找管护联络人及其桥梁
-        if dialect != "postgres" or not join_sql or not roles.name_expr:
+        # 手机号反查：联络电话在 fields 中文键里。主表=important_target 时
+        # 直接读本表 fields（无需 join），旧主表才走 important_target 关联。
+        if not roles.name_expr or not roles.json_column:
+            plan.intent = "list"
+        elif not cfg.important_table:
+            jc = roles.json_column
+            sql = (
+                f"SELECT {roles.name_expr} AS bridge_name, {roles.code_expr} AS bridge_code, "
+                f"q.{jc} ->> '管护联络人' AS manager, q.{jc} ->> '联络电话' AS phone "
+                f"FROM {table} q WHERE {where_sql} "
+                f"AND NULLIF(q.{jc} ->> '联络电话', '') = %s "
+                f"ORDER BY bridge_name LIMIT %s"
+            )
+            return sql, params + [plan.phone or "", max(plan.limit, 100)]
+        elif dialect != "postgres" or not join_sql:
             plan.intent = "list"
         else:
             sql = (
@@ -250,10 +275,20 @@ def build_query(
             return sql, join_params + params + [plan.phone or "", max(plan.limit, 100)]
 
     if plan.intent == "manager_contact":
-        # 联系人查询：管护联络人/电话是库里的业务数据（important_target），
-        # 直接按人名查库，返回该联络人管护的所有桥梁及其电话。
-        if dialect != "postgres" or not join_sql or not roles.name_expr:
-            # 演示库/缺表结构时退化为普通人员列表查询
+        # 联系人查询：管护联络人/电话在 fields 中文键里。主表=important_target
+        # 时直接读本表 fields，旧主表才走 important_target 关联。
+        if not roles.name_expr or not roles.json_column:
+            plan.intent = "list"
+        elif not cfg.important_table:
+            jc = roles.json_column
+            sql = (
+                f"SELECT {roles.name_expr} AS bridge_name, {roles.code_expr} AS bridge_code, "
+                f"q.{jc} ->> '管护联络人' AS manager, q.{jc} ->> '联络电话' AS phone "
+                f"FROM {table} q WHERE {where_sql} "
+                f"ORDER BY bridge_name LIMIT %s"
+            )
+            return sql, params + [max(plan.limit, 100)]
+        elif dialect != "postgres" or not join_sql:
             plan.intent = "list"
         else:
             sql = (

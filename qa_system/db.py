@@ -348,13 +348,21 @@ def problem_condition(roles: Roles, cfg: Config, positive: bool = True) -> tuple
 
 
 def review_condition(roles: Roles, cfg: Config, reviewed: bool = True) -> tuple[str, tuple[Any, ...]]:
-    """生成“已核查 / 未核查”的 SQL 条件片段。"""
-    col = roles.review_column
-    if not col:
-        return "", ()
+    """生成“已核查 / 未核查”的 SQL 条件片段。
+
+    NCQL 的核查状态在 fields->>'review'（三套环境字段格式一致），不依赖独立列；
+    非 NCQL / 旧表仍用 roles.review_column。
+    """
     values = tuple(cfg.review_done_values) or ("1", "2")
     placeholders = ",".join(["%s"] * len(values))
-    expr = f"CAST({col} AS TEXT)"
+    col = roles.review_column
+    if col:
+        expr = f"CAST({col} AS TEXT)"
+    elif roles.json_column:
+        # 主表 fields 里的 review 键
+        expr = f"NULLIF({roles.json_column} ->> 'review', '')"
+    else:
+        return "", ()
     if reviewed:
         return f"({expr} IN ({placeholders}))", values
     return f"({expr} IS NULL OR {expr} NOT IN ({placeholders}))", values
@@ -369,13 +377,16 @@ def fetch_rows(conn, cfg: Config, limit: int = 20000) -> tuple[list[str], list[t
 
 
 def fetch_important_managers(conn, cfg: Config, limit: int = 10000) -> list[str]:
-    """从 important_target 读取 NCQL 全部管护联络人，用于训练索引。"""
-    if not cfg.important_table:
-        return []
+    """读取 NCQL 全部管护联络人，用于训练索引。
+
+    主表已是 important_target（important_table 留空）时直接从 cfg.table 读；
+    否则从 important_table 跨表读。
+    """
+    src = cfg.important_table or cfg.table
     with conn.cursor() as cur:
         cur.execute(
             f"SELECT DISTINCT fields ->> '{IMPORTANT_MANAGER_KEY}' "
-            f"FROM {cfg.important_table} "
+            f"FROM {src} "
             f"WHERE {cfg.project_column} = %s AND fields ->> '{IMPORTANT_MANAGER_KEY}' IS NOT NULL "
             f"ORDER BY 1 LIMIT %s",
             (cfg.project_code, limit),

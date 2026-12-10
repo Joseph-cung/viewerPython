@@ -42,7 +42,7 @@ def mock_roles(cfg: Config) -> Roles:
         problem_column=None,
         problem_type="expr",
         problem_expr=f"COALESCE({level} >= {cfg.problem_min_level}, FALSE)",
-        review_column="review",
+        review_column=None,  # 真实库无 review 列；核查状态在 fields->>'review'
         coordinate_column="center",
         anomaly_expr="(fields ? 'insarImage')",
         region_column="address",

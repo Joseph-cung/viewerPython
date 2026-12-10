@@ -1,0 +1,17 @@
+# 不进镜像构建上下文（既减小镜像，也避免把 Windows 虚拟环境带进 Linux 容器）
+.venv/
+venv/
+env/
+.git/
+.idea/
+.workbuddy/
+.workbuddy_backup/
+.workbuddy_tmp/
+__pycache__/
+*.py[cod]
+*.log
+.qa_cache/
+dist/
+*.tar
+*.csv
+*.xlsx

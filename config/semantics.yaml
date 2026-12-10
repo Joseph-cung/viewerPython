@@ -22,14 +22,12 @@ dimensions:
   # ---- 行政区划 --------------------------------------------------------
   - id: district
     label: 区县
+    # 字段格式在三套环境一致：县市区在 fields 中文键里；编号前两位是区县缩写；
+    # 最后退回地址正则。不再依赖旧主表 quick_reporting 的 report_code 列。
     sql: >-
       COALESCE(
-        CASE substring(q.report_code, 11, 2)
-          WHEN '01' THEN '石峰区' WHEN '02' THEN '荷塘区' WHEN '03' THEN '芦淞区'
-          WHEN '04' THEN '天元区' WHEN '05' THEN '醴陵市' WHEN '06' THEN '渌口区'
-          WHEN '07' THEN '攸县'   WHEN '08' THEN '茶陵县' WHEN '09' THEN '炎陵县'
-        END,
-        CASE substring(q.report_code, 9, 2)
+        NULLIF(q.fields ->> '县市区', ''),
+        CASE left(q.fields ->> 'bridgeCode', 2)
           WHEN 'SF' THEN '石峰区' WHEN 'HT' THEN '荷塘区' WHEN 'LS' THEN '芦淞区'
           WHEN 'TY' THEN '天元区' WHEN 'LK' THEN '渌口区' WHEN 'LL' THEN '醴陵市'
           WHEN 'YX' THEN '攸县'   WHEN 'CL' THEN '茶陵县' WHEN 'YL' THEN '炎陵县'

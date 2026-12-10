@@ -468,9 +468,11 @@ def _to_plan(
             plan.problem = problem
 
     review = data.get("review")
-    if review is True and roles.review_column:
+    # 核查状态在 fields->>'review'（无独立列），有 json_column 即可接受。
+    _review_ok = bool(roles.review_column or roles.json_column)
+    if review is True and _review_ok:
         plan.review = True
-    elif review is False and roles.review_column:
+    elif review is False and _review_ok:
         plan.review = False
 
     idx = index or {}

@@ -336,8 +336,11 @@ C:\Users\RC\pgsql\data\      数据目录
 C:\Users\RC\pgsql\pg.log     运行日志
 ```
 
-账号 `postgres` / `airsat_pass`，端口 5432，库名 `viewer_server`。
-连接配置在 `config/database.yaml`，换环境改 `active` 一行。
+数据库连接参数（host/port/库名/账号/密码）**唯一定义在 `qa_system/config.py` 的 `DB_CONFIG` 常量**（local / test / prod 三套，密码均为明文）。
+`config/database.yaml` 只保留 schema 兼容项，`scripts/setup_db.py` 从这里取值，不要再在别处写账号密码。
+切环境只改项目根目录 `.env` 的 `QA_DB_PROFILE=local|test|prod`；本地直接运行与 docker compose 都读这一个文件。
+临时单项覆盖用进程环境变量（优先级高于 `.env`）：`QA_HOST` / `QA_PORT` / `QA_DB` / `QA_USER` / `QA_PASSWORD`。
+用 `python main.py config` 看当前生效配置与来源。
 
 **已配置开机自启**：Windows 任务计划程序里的 `PG_NCQL_QA`，登录时自动拉起，无窗口。
 平时不用管，开机即在跑。

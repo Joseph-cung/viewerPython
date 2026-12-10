@@ -1,0 +1,55 @@
+# ============================================================================
+# NCQL 桥梁问答服务 —— 容器编排
+#
+# 核心：整个项目目录映射到 /app，所有文件（代码 / config/*.yaml / 脚本 /
+# 数据 / 缓存）都在宿主机可直接替换，改完重启容器即生效，不用重建镜像。
+#
+# 常用命令（在项目目录执行）：
+#   docker compose up -d --build     # 首次构建并启动
+#   docker compose restart           # 改了外部文件后重启生效
+#   docker compose logs -f           # 看日志
+#   docker compose down              # 停止（数据不会丢，都在宿主机目录）
+#   docker compose exec ncql-qa python main.py config   # 在容器内看生效配置
+#
+# 配置优先级：.env 环境变量（QA_DB_PROFILE / QA_LLM_API_KEY）
+#            > 挂载进来的 config/*.yaml 与 qa_system/config.py（含明文密码 DB_CONFIG）。
+# ============================================================================
+
+services:
+  ncql-qa:
+    build: .
+    image: ncql-qa:latest
+    container_name: ncql-qa
+    restart: unless-stopped
+
+    # ---- 所有文件外部可替换：宿主机项目目录整体挂载到 /app ----
+    volumes:
+      - .:/app
+      # 用匿名卷屏蔽宿主机上不应进容器的目录（Windows 的 .venv 在 Linux 容器不可用）
+      - /app/.venv
+      - /app/.git
+      - /app/.idea
+      - /app/.workbuddy
+      - /app/.workbuddy_backup
+      - /app/.workbuddy_tmp
+      # 注意：.qa_cache 不做匿名卷屏蔽 —— 索引必须落在挂载进来的 .:/app 里，
+      # 这样宿主机项目目录下能直接看到、备份、替换 qa_index_*.json。
+
+    ports:
+      - "8771:8771"
+
+    environment:
+      TZ: Asia/Shanghai
+      PYTHONUNBUFFERED: "1"
+      # 数据库环境：local / test / prod（密码明文定义在 config.py DB_CONFIG）
+      QA_DB_PROFILE: ${QA_DB_PROFILE:-test}
+      # 敏感信息只从外部 .env 注入，不写进镜像或版本库
+      QA_LLM_API_KEY: ${QA_LLM_API_KEY:-}
+      # 索引缓存写到 /app 内，随挂载目录持久化、外部可替换
+      QA_CACHE_DIR: /app/.qa_cache
+
+    # 让容器能访问宿主机上的服务（local profile 的 127.0.0.1:5432、本机 Ollama 等）
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    command: ["python", "main.py", "serve", "--port", "8771"]

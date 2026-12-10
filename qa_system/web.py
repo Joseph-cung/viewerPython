@@ -293,7 +293,7 @@ def local_ips() -> list[str]:
     return found
 
 
-def serve(cfg: Config, port: int = 8000, host: str = "0.0.0.0") -> None:
+def serve(cfg: Config, port: int = 8771, host: str = "0.0.0.0") -> None:
     Handler.cfg = cfg
     server = ThreadingHTTPServer((host, port), Handler)
     try:

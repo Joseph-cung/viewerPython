@@ -681,9 +681,9 @@ def interactive(session: Session, demo_session: Session | None, verbose: bool) -
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="桥梁问答系统")
-    parser.add_argument("command", nargs="?", default="chat", help="chat/ask/demo/schema/train/serve/config")
+    parser.add_argument("command", nargs="?", default="serve", help="serve(默认)/ask/demo/schema/train/config/chat")
     parser.add_argument("question", nargs="*", help="要询问的中文问题")
-    parser.add_argument("--port", type=int, default=8000, help="Web 服务端口（serve 命令）")
+    parser.add_argument("--port", type=int, default=8771, help="Web 服务端口（默认 8771）")
     parser.add_argument("--host", default="0.0.0.0", help="Web 服务绑定地址（默认 0.0.0.0，允许局域网访问）")
     parser.add_argument("-v", "--verbose", action="store_true", help="显示解析结果与 SQL")
     return parser
@@ -726,7 +726,7 @@ def main(argv: list[str] | None = None) -> int:
 
         urls = [f"http://127.0.0.1:{args.port}"]
         urls += [f"http://{ip}:{args.port}" for ip in local_ips()]
-        print("网页问答服务已启动，可通过以下地址访问（Ctrl+C 停止）：")
+        print("网页问答服务已启动，可通过以下地址访问（Ctrl+C 停止 / 关闭窗口即关闭）：")
         for url in urls:
             print(f"  {url}")
         serve(cfg, port=args.port, host=args.host)

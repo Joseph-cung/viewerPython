@@ -13,4 +13,12 @@ if [ -f /app/requirements.txt ]; then
     pip install -q -r /app/requirements.txt
 fi
 
+# 自动训练索引：首次部署（qa-cache 为空）时连库建索引，保证地名/桥名检索开箱即用。
+# 已有索引则跳过，重启秒级完成。训练失败不阻断服务启动（数据库暂不可达时可稍后手动 train）。
+CACHE_DIR="${QA_CACHE_DIR:-/app/.qa_cache}"
+if ! ls "$CACHE_DIR"/qa_index_*.json >/dev/null 2>&1; then
+    echo "[entrypoint] 未检测到训练索引，正在从数据库自动训练..."
+    (cd /app && python main.py train) || echo "[entrypoint] 自动训练失败（数据库可能暂不可达），服务将以空索引启动"
+fi
+
 exec "$@"

@@ -896,7 +896,9 @@ def _parse_rules(
         if key == "hiddenDegree":
             from .vocab import normalize as _norm_deg
             val = _norm_deg(val, "hidden_degree") or val
-        plan.filters.append(Filter(f"({json_col} ->> '{key}') = %s", (val,), f"{dim_label}={val}"))
+        # 隐患程度用实际键名：派生库 hiddenDegree，真实库(test/prod)只有中文「隐患程度」
+        json_key = roles.degree_key if key == "hiddenDegree" else key
+        plan.filters.append(Filter(f"({json_col} ->> '{json_key}') = %s", (val,), f"{dim_label}={val}"))
         # 用户已用字段值表达了口径，隐含的「隐患」字样不能再叠加 hiddenLevel 口径
         if key == "hiddenDegree":
             plan.problem = None

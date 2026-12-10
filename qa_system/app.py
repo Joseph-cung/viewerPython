@@ -339,12 +339,13 @@ class Session:
         # 面向用户只给结果本身；路由/模型参与是内部诊断信息（route 字段仍在
         # API 响应里，供排查用），不再拼进回答正文。
         parts: list[str] = [result["answer"]]
-        # 说清楚了却查不到，多半是这个口径的字段在本地库里为空，
-        # 不解释的话用户只会觉得「系统坏了」
+        # 说清楚了却查不到：口径已按当前库的实际字段（派生库 hiddenLevel/hiddenDegree、
+        # 真实库中文「隐患程度」）判定，仍为空说明确实没有符合条件的桥梁，
+        # 不再硬编码「本地库字段为空、恒为 0」这种与实际库无关的误导说明。
         if plan.problem and not result["rows"]:
             parts.append(
-                "说明：「有问题/隐患」口径依赖隐患等级字段（hiddenLevel），"
-                "本地库这一列是空的，所以恒为 0。"
+                "说明：「有问题/隐患」按当前库的隐患程度判定，"
+                "该条件下没有匹配的桥梁。"
             )
 
         # 更新会话记忆：只记真正的查询类意图（身份/口径说明/反问不清空记忆）
@@ -679,7 +680,7 @@ def interactive(session: Session, demo_session: Session | None, verbose: bool) -
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="NCQL 桥梁问答系统")
+    parser = argparse.ArgumentParser(description="桥梁问答系统")
     parser.add_argument("command", nargs="?", default="chat", help="chat/ask/demo/schema/train/serve/config")
     parser.add_argument("question", nargs="*", help="要询问的中文问题")
     parser.add_argument("--port", type=int, default=8000, help="Web 服务端口（serve 命令）")

@@ -613,7 +613,7 @@ def _to_plan(
 
     from .vocab import normalize as _norm_value
     for key, json_key, label in (
-        ("hidden_degree", "hiddenDegree", "隐患程度"),
+        ("hidden_degree", roles.degree_key, "隐患程度"),  # 真实库(test/prod)为「隐患程度」
         ("material", "material", "结构材料"),
         ("structure_type", "structureType", "结构类型"),
     ):

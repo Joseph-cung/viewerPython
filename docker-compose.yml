@@ -9,17 +9,18 @@
 #   docker compose restart           # 改了外部文件后重启生效
 #   docker compose logs -f           # 看日志
 #   docker compose down              # 停止（数据不会丢，都在宿主机目录）
-#   docker compose exec ncql-qa python main.py config   # 在容器内看生效配置
+#   docker compose exec intelligentqa python main.py config   # 在容器内看生效配置
 #
 # 配置优先级：.env 环境变量（QA_DB_PROFILE / QA_LLM_API_KEY）
 #            > 挂载进来的 config/*.yaml 与 qa_system/config.py（含明文密码 DB_CONFIG）。
 # ============================================================================
+name: intelligentqa
 
 services:
-  ncql-qa:
+  intelligentqa:
     build: .
-    image: ncql-qa:latest
-    container_name: ncql-qa
+    image: intelligentqa:latest
+    container_name: intelligentqa
     restart: unless-stopped
 
     # ---- 所有文件外部可替换：宿主机项目目录整体挂载到 /app ----

@@ -61,6 +61,8 @@ class Roles:
     city_column: str | None = None
     time_column: str | None = None
     json_column: str | None = None
+    # 隐患程度在 JSON 里的实际键名：派生库用 hiddenDegree，真实库(test/prod)只有中文「隐患程度」
+    degree_key: str = "hiddenDegree"
     name_expr: str = "NULL"
     code_expr: str = "NULL"
 
@@ -69,6 +71,7 @@ class Roles:
             f"桥梁名称: {self.name_expr}",
             f"桥梁编号: {self.code_expr}",
             f"问题标记: {self.problem_expr or self.problem_column or '未识别'} ({self.problem_type or '-'})",
+            f"隐患程度键: {self.degree_key}",
             f"核查字段: {self.review_column or '未识别'}",
             f"坐标字段: {self.coordinate_column or '未识别'}",
             f"异常标记: {self.anomaly_expr or '未识别'}",
@@ -283,19 +286,34 @@ def detect_roles(columns: Sequence[ColumnInfo], cfg: Config) -> Roles:
         dtype = by_name[coord_col].data_type.lower()
         roles.coordinate_is_geometry = "geometry" in dtype or "geography" in dtype
 
+    # 隐患程度实际键名：派生库(local)用 hiddenDegree，真实库(test/prod)只有中文「隐患程度」。
+    # 供 nlp/llm 的「隐患程度=无」等筛选使用，避免筛选键在真实库恒为 NULL。
+    if json_col and "隐患程度" in json_keys and "hiddenDegree" not in json_keys:
+        roles.degree_key = "隐患程度"
+
     # NCQL 农桥核查：隐患等级在 JSON 的 hiddenLevel 里，普通列 status/level 全为常量或空
     if json_col and "insarImage" in json_keys and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", json_col):
         roles.anomaly_expr = f"({json_col} ? 'insarImage')"
+    elif json_col and "隐患程度" in json_keys and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", json_col):
+        # 真实库(test/prod)无 insarImage 派生键，但中文「隐患程度」完好：
+        # 「异常」回退为 隐患程度≠无（与「有问题」同口径，1637/314），避免异常恒为 0。
+        roles.anomaly_expr = f"({json_col} ->> '隐患程度') NOT IN ('无', '')"
 
     if not cfg.problem_column and json_col and "hiddenLevel" in json_keys:
         level_expr = f"CAST(NULLIF({json_col} ->> 'hiddenLevel', '') AS INTEGER)"
         roles.problem_expr = f"COALESCE({level_expr} >= {cfg.problem_min_level}, FALSE)"
         roles.problem_type = "expr"
     elif not cfg.problem_column and json_col and "hiddenDegree" in json_keys:
-        # 真实 NCQL 库没有 hiddenLevel，隐患只体现在 hiddenDegree（无/轻微缺损/中等缺损/严重缺损）。
+        # 派生库没有 hiddenLevel，隐患只体现在 hiddenDegree（无/轻微缺损/中等缺损/严重缺损）。
         # 「有/无问题」按 hiddenDegree 是否为「无」判定；此前 fallback 到全空的 status 列，
         # 导致「没有隐患的桥梁」等于不过滤（返回全部），与「隐患程度=无」答案不一致。
         deg_expr = f"COALESCE({json_col} ->> 'hiddenDegree', '')"
+        roles.problem_expr = f"{deg_expr} NOT IN ('无', '')"
+        roles.problem_type = "expr"
+    elif not cfg.problem_column and json_col and "隐患程度" in json_keys:
+        # 真实库(test/prod)连 hiddenDegree 都没有，只有中文「隐患程度」：
+        # 「有/无问题」同样按是否为「无」判定，避免口径恒为 0。
+        deg_expr = f"COALESCE({json_col} ->> '隐患程度', '')"
         roles.problem_expr = f"{deg_expr} NOT IN ('无', '')"
         roles.problem_type = "expr"
     else:

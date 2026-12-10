@@ -1,9 +1,9 @@
 """运行配置：.env / 环境变量 -> Config。
 
-切换环境只改项目根目录 .env 的 QA_DB_PROFILE=local|test|prod；本地直接运行与
+切换环境只改项目根目录 .env 的 QA_DB_PROFILE=dev|test|prod；本地直接运行与
 docker compose 都读同一个 .env。连接参数（含明文密码）唯一定义在 DB_CONFIG。
 
-优先级：进程环境变量 > .env > 内置默认 local。
+优先级：进程环境变量 > .env > 内置默认 dev。
 单项临时覆盖仍用 QA_HOST / QA_TABLE 等 QA_ 前缀变量。
 """
 
@@ -69,12 +69,12 @@ PROVIDERS = ("ollama", "openai", "none")
 
 # ---------------------------------------------------------------------------
 # 数据库连接唯一源：全项目所有连接参数只在这里定义一次。
-# 切换环境只改 .env 的 QA_DB_PROFILE=local|test|prod（默认 local）；
+# 切换环境只改 .env 的 QA_DB_PROFILE=dev|test|prod（默认 dev）；
 # 进程环境变量可临时覆盖，config/database.yaml 只保留 schema 兼容项。
 # ---------------------------------------------------------------------------
 DB_CONFIG: dict[str, dict[str, Any]] = {
-    "local": {
-        "host": "127.0.0.1",
+    "dev": {
+        "host": "192.168.49.213",
         "port": 5432,
         "dbname": "viewer_server",
         "user": "postgres",
@@ -181,7 +181,7 @@ def load_db_profile() -> tuple[dict[str, Any], str]:
     环境选择只读 QA_DB_PROFILE（来自 .env 或进程环境变量），不再读 database.yaml 的 active。
     schema 表配置来自 DB_SCHEMA，可被 config/database.yaml 的 schema 段覆盖（兼容旧用法）。
     """
-    active = os.getenv("QA_DB_PROFILE", "").strip() or "local"
+    active = os.getenv("QA_DB_PROFILE", "").strip() or "dev"
     yaml_schema: dict[str, Any] = {}
     base = llm_config_dir()
     if yaml is not None:
@@ -193,12 +193,12 @@ def load_db_profile() -> tuple[dict[str, Any], str]:
                 data = {}
             if isinstance(data, dict) and isinstance(data.get("schema"), dict):
                 yaml_schema = data["schema"]
-    raw = DB_CONFIG.get(active) or DB_CONFIG["local"]
+    raw = DB_CONFIG.get(active) or DB_CONFIG["dev"]
     profile = _interpolate(dict(raw))
     profile = _deep_merge(dict(DB_SCHEMA), profile)
     profile = _deep_merge(yaml_schema, profile)  # yaml schema 可覆盖，保持兼容
     where = _ENV_FILE_SOURCE or "进程环境变量"
-    return profile, f"config.py DB_CONFIG[{active if active in DB_CONFIG else 'local'}] · {where}"
+    return profile, f"config.py DB_CONFIG[{active if active in DB_CONFIG else 'dev'}] · {where}"
 
 
 def _safe_identifier(value: str, label: str) -> str:
@@ -216,18 +216,18 @@ def _safe_column(value: str, label: str) -> str:
 
 @dataclass
 class Config:
-    # 默认值统一引用 DB_CONFIG[local] / DB_SCHEMA，不再各自硬编码。
-    host: str = DB_CONFIG["local"]["host"]
-    port: int = DB_CONFIG["local"]["port"]
-    dbname: str = DB_CONFIG["local"]["dbname"]
-    user: str = DB_CONFIG["local"]["user"]
-    password: str = DB_CONFIG["local"]["password"]
-    connect_timeout: int = DB_CONFIG["local"]["connect_timeout"]
+    # 默认值统一引用 DB_CONFIG[dev] / DB_SCHEMA，不再各自硬编码。
+    host: str = DB_CONFIG["dev"]["host"]
+    port: int = DB_CONFIG["dev"]["port"]
+    dbname: str = DB_CONFIG["dev"]["dbname"]
+    user: str = DB_CONFIG["dev"]["user"]
+    password: str = DB_CONFIG["dev"]["password"]
+    connect_timeout: int = DB_CONFIG["dev"]["connect_timeout"]
 
     table: str = DB_SCHEMA["table"]
     # 补充信息表：留空关闭 LATERAL join（属性已并入主表 fields）。
     important_table: str = DB_SCHEMA["important_table"]
-    project_code: str = DB_CONFIG["local"]["project_code"]
+    project_code: str = DB_CONFIG["dev"]["project_code"]
     project_column: str = DB_SCHEMA["project_column"]
     db_source: str = ""                 # 当前生效的连接配置与来源
 
@@ -342,18 +342,18 @@ class Config:
 
         # 数据库连接：DB_CONFIG 常量给底（load_db_profile），环境变量 QA_HOST 等覆盖
         db_profile, db_source = load_db_profile()
-        _local = DB_CONFIG["local"]
+        _default = DB_CONFIG["dev"]
 
         kwargs: dict[str, Any] = {
-            "host": env("HOST", str(db_profile.get("host", _local["host"]))),
-            "port": int(env("PORT", str(db_profile.get("port", _local["port"])))),
-            "dbname": env("DB", str(db_profile.get("dbname", _local["dbname"]))),
-            "user": env("USER", str(db_profile.get("user", _local["user"]))),
-            "password": env("PASSWORD", str(db_profile.get("password", _local["password"]))),
-            "connect_timeout": int(env("CONNECT_TIMEOUT", str(db_profile.get("connect_timeout", _local["connect_timeout"])))),
+            "host": env("HOST", str(db_profile.get("host", _default["host"]))),
+            "port": int(env("PORT", str(db_profile.get("port", _default["port"])))),
+            "dbname": env("DB", str(db_profile.get("dbname", _default["dbname"]))),
+            "user": env("USER", str(db_profile.get("user", _default["user"]))),
+            "password": env("PASSWORD", str(db_profile.get("password", _default["password"]))),
+            "connect_timeout": int(env("CONNECT_TIMEOUT", str(db_profile.get("connect_timeout", _default["connect_timeout"])))),
             "table": env("TABLE", str(db_profile.get("table", DB_SCHEMA["table"]))),
             "important_table": env("IMPORTANT_TABLE", str(db_profile.get("important_table", DB_SCHEMA["important_table"]))),
-            "project_code": env("PROJECT_CODE", str(db_profile.get("project_code", _local["project_code"]))),
+            "project_code": env("PROJECT_CODE", str(db_profile.get("project_code", _default["project_code"]))),
             "project_column": env("PROJECT_COLUMN", str(db_profile.get("project_column", DB_SCHEMA["project_column"]))),
             "db_source": db_source,
             "name_column": os.getenv("QA_NAME_COLUMN") or None,

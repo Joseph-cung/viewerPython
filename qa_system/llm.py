@@ -44,6 +44,7 @@ SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只�
   "district": "区县名" | null,
   "township": "乡镇名" | null,
   "village": "村名" | null,
+  "manager": "管护联络人姓名" | null,
   "bridge_name": "桥名" | null,
   "hidden_level": "数字" | null,
   "remedy_plan": "处置方案关键字" | null,
@@ -51,9 +52,10 @@ SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只�
   "created_year": "四位年份" | null,
   "limit": 数字 | null,
   "recent": true | false,
-  "group_dim": "township"|"district"|"hidden_level"|"remedy_plan"|"structure_type"|"material"|"build_decade"|"hidden_degree"|"review_state"|"anomaly_state"|"problem_state" | null,
+  "group_dim": "township"|"district"|"hidden_level"|"remedy_plan"|"structure_type"|"material"|"build_decade"|"hidden_degree"|"review_state"|"anomaly_state"|"problem_state"|"manager" | null,
   "count_at_least": 数字 | null,
   "count_more_than": 数字 | null,
+  "order_dir": "asc" | "desc" | null,
   "negated": ["要取反的字段名"],
   "build_year_op": "gt" | "lt" | null
 }
@@ -77,7 +79,9 @@ SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只�
 - 能判断出具体隐患程度时优先填 hidden_degree（比 problem 更精确）；废弃/荒废/在用填 abandoned；材料、结构类型填对应标准值。
 - 已核查/已审核 = review=true；未核查/待核查/没有核查 = review=false。
 - 问数量/多少个/几座 = intent="count"；按乡镇/区县统计/分布 = intent="group"；某座桥的详情/坐标/建成年份 = intent="detail"。
-- 按 XX 统计/XX 分布/各 XX 有多少 = intent="group"，group_dim 填对应维度：乡镇=township、区县/地区=district、隐患等级=hidden_level、处置方案=remedy_plan、结构类型=structure_type、结构材料=material、建成年代=build_decade、隐患程度=hidden_degree、核查状态=review_state、异常状态=anomaly_state、问题状态=problem_state。
+- 按 XX 统计/XX 分布/各 XX 有多少 = intent="group"，group_dim 填对应维度：乡镇=township、区县/地区=district、隐患等级=hidden_level、处置方案=remedy_plan、结构类型=structure_type、结构材料=material、建成年代=build_decade、隐患程度=hidden_degree、核查状态=review_state、异常状态=anomaly_state、问题状态=problem_state、管护人/管理人员=manager。
+- 「管理桥最多的前N个人/管护人」「谁管理的桥最多」= intent="group" + group_dim="manager" + limit=N（按管护人分组统计，组名取前 N）；「X和Y管理的桥分别是多少」= intent="group" + group_dim="manager" + manager 不可用，改用两个 count 步的程序（每人一个 query 步，plan 里 manager 分别填 X 和 Y）。
+- 分组排序方向：「桥最少的N个区县/乡镇」「最少的在前」= order_dir="asc"；「最多的」不用填（默认 desc）。limit 填 N（「前3个」= limit=3）。
 - 「拥有超过N个桥梁的乡镇/区县」「桥梁数量多于N的XX」= intent="group" + group_dim + count_more_than=N；「至少N个/不少于N个」= count_at_least=N。这类问法不需要其他筛选条件。
 
 规则：
@@ -88,12 +92,38 @@ SYSTEM_PROMPT = """你是 NCQL 桥梁核查数据的查询意图识别器。只�
 - 区县名必须来自给定列表；桥名必须来自给定列表。
 - remedy_plan 只能从「可选处置方案」里原样挑一个，挑不到就填 null，绝不要自己造词。
 - 不要把"经纬度是多少"里的"多少"当成数量统计，问某座桥的属性时 intent="detail"。
+
+【输出形态：复合统计必须输出步骤程序（steps）】
+问题能一步查出来时，直接输出上面的单计划 JSON（不带 steps 键）。
+问题需要「先查多个数、再做算术」时（占比/之差/之和/倍数/均值/分别统计），输出程序：
+
+{
+  "related": true,
+  "steps": [
+    {"id": "s1", "type": "query", "plan": {…单计划 JSON，intent 只能是 count 或 group…}},
+    {"id": "s2", "type": "query", "plan": {…}},
+    {"id": "s3", "type": "compute", "expr": "s1 / s2", "format": "percent" | "number"},
+    {"id": "s4", "type": "present", "template": "需要重建的桥 {s1} 座，共 {s2} 座，占比 {s3}"}
+  ]
+}
+
+程序规则：
+- 每步 id 形如 s1、s2、…；plan **只填用到的键**（intent + 条件键），未用到的键全部省略，输出要短；
+- compute 的 expr 只能引用**前序**步骤和四则运算（+ - * /），
+  只有 count 步能参与算术（group 是多行结果，不能直接算）；
+- format="percent" 时结果自动乘 100 带百分号；template 里用 {步骤id} 占位，
+  **模板里绝不许写死任何数字**，数字由系统回填；
+- 单步原则：能用一步查出来的绝不用两步（例如「异常的桥占比」如果没有捷径，才拆两步）；
+- 最后一步必须是 present 或单步查询（compute 结尾无法组织回答）。
+- 「张三和李四管的桥分别是多少」= 两个 query 步（manager 各自一个，intent=count）
+  或一个 group 步按管护人分组；「A比B多几座」= 两个 count 步 + s3=s1-s2 + present。
 """
 
 
 @dataclass
 class LLMResult:
     plan: QueryPlan | None = None
+    program: Any = None            # 步骤程序（qa_system.program.Program），复合统计用
     used: bool = False
     error: str = ""
     attempted: bool = False       # 确实请求过模型，而不只是做了规则判断
@@ -182,7 +212,7 @@ def _decode_json(text: str) -> dict[str, Any] | None:
     return None
 
 
-def _ask_ollama(cfg: Config, prompt: str) -> dict[str, Any] | None:
+def _ask_ollama(cfg: Config, prompt: str, max_tokens: int | None = None) -> dict[str, Any] | None:
     """Ollama 原生 /api/generate。"""
     payload = {
         "model": cfg.llm_model,
@@ -191,7 +221,7 @@ def _ask_ollama(cfg: Config, prompt: str) -> dict[str, Any] | None:
         "format": "json",
         "options": {
             "temperature": cfg.llm_temperature,
-            "num_predict": cfg.llm_max_tokens,
+            "num_predict": max_tokens or cfg.llm_max_tokens,
         },
     }
     req = urllib.request.Request(
@@ -205,7 +235,7 @@ def _ask_ollama(cfg: Config, prompt: str) -> dict[str, Any] | None:
     return _decode_json(str(body.get("response", "")))
 
 
-def _ask_openai(cfg: Config, prompt: str) -> dict[str, Any] | None:
+def _ask_openai(cfg: Config, prompt: str, max_tokens: int | None = None) -> dict[str, Any] | None:
     """OpenAI 兼容 /v1/chat/completions（vLLM / LM Studio / Xinference / 云端 API）。"""
     payload = {
         "model": cfg.llm_model,
@@ -214,7 +244,7 @@ def _ask_openai(cfg: Config, prompt: str) -> dict[str, Any] | None:
             {"role": "user", "content": prompt},
         ],
         "temperature": cfg.llm_temperature,
-        "max_tokens": cfg.llm_max_tokens,
+        "max_tokens": max_tokens or cfg.llm_max_tokens,
         "stream": False,
     }
     # 透传服务商特有参数（如 Qwen3 的 chat_template_kwargs.enable_thinking）
@@ -235,12 +265,12 @@ def _ask_openai(cfg: Config, prompt: str) -> dict[str, Any] | None:
     return _decode_json(str(message.get("content", "")))
 
 
-def _ask_model(cfg: Config, prompt: str) -> dict[str, Any] | None:
+def _ask_model(cfg: Config, prompt: str, max_tokens: int | None = None) -> dict[str, Any] | None:
     """按 provider 调用模型，返回解析后的 JSON 对象。"""
     if cfg.llm_provider == "openai":
-        return _ask_openai(cfg, prompt)
+        return _ask_openai(cfg, prompt, max_tokens=max_tokens)
     if cfg.llm_provider == "ollama":
-        return _ask_ollama(cfg, prompt)
+        return _ask_ollama(cfg, prompt, max_tokens=max_tokens)
     return None
 
 
@@ -405,6 +435,7 @@ def _to_plan(
     cfg: Config,
     roles: Roles,
     index: dict[str, Any],
+    allow_bare: bool = False,
 ) -> QueryPlan | None:
     """把模型 JSON 转成 QueryPlan；所有字段都经白名单校验。"""
     if data.get("related") is False or data.get("intent") == "out_of_scope":
@@ -521,6 +552,22 @@ def _to_plan(
     if level is not None and json_ok and str(level).isdigit():
         plan.filters.append(Filter(f"({json_col} ->> 'hiddenLevel') = %s", (str(level),), f"隐患等级={level}"))
         plan.problem = None
+
+    # 管护人过滤（程序协议的 query 步用，如「张三和李四管的桥分别是多少」）。
+    # 人名必须命中训练索引（精确匹配），假人名（动词被当成名字）直接丢弃——
+    # 「需要维护的桥」被抓成 管理人员=需要 的教训：查无此人宁可 None 交给上层。
+    mgr = data.get("manager")
+    if isinstance(mgr, str) and mgr.strip():
+        mgr = mgr.strip()
+        known = idx.get("managers", [])
+        if mgr in known:
+            plan.manager = mgr
+        else:
+            near = [m for m in known if isinstance(m, str) and len(m) == len(mgr)
+                    and sum(a != b for a, b in zip(m, mgr)) == 1]
+            if len(near) == 1:
+                plan.manager = near[0]
+
     remedy = data.get("remedy_plan")
     allowed_remedy = idx.get("remedy_plans") or []
     if remedy and json_ok and isinstance(remedy, str) and len(remedy) <= 12:
@@ -642,9 +689,13 @@ def _to_plan(
             plan.group_by = roles.region_column or roles.city_column
         if not plan.group_by:
             plan.intent = "count"
+        # 排序方向：「最少的N个/最少的」= asc（默认 desc=最多的在前）
+        if data.get("order_dir") == "asc":
+            plan.order_dir = "asc"
 
     if (
-        intent != "group"
+        not allow_bare
+        and intent != "group"
         and not plan.filters
         and plan.problem is None
         and plan.anomaly is None
@@ -678,11 +729,25 @@ _NEGATABLE_KEYS = ("material", "structure_type", "hidden_degree",
 
 
 def _validate_output(data: Any) -> list[str]:
-    """校验模型输出，返回错误列表（空 = 合法）。"""
+    """校验模型输出，返回错误列表（空 = 合法）。
+
+    兼容两种形态：单计划 JSON（旧协议，绝大多数问题）与步骤程序（steps，
+    复合统计）。程序形态递归复用本函数校验每个 query 步的 plan。
+    """
     if not isinstance(data, dict):
         return ["输出必须是 JSON 对象"]
     if data.get("related") is False:
         return []
+    if isinstance(data.get("steps"), list):
+        from .program import parse_program, validate_program
+
+        prog = parse_program(data)
+        if prog is None:
+            return [
+                "steps 结构非法：每步必须是 {id: s1…, type: query|compute|present, …}，"
+                "query 步要带 plan 对象，步数不超过 6"
+            ]
+        return validate_program(prog, _validate_output)
     errors: list[str] = []
     if data.get("intent") not in {"count", "list", "group", "detail"}:
         errors.append("intent 必须是 count/list/group/detail 之一")
@@ -704,10 +769,14 @@ def _validate_output(data: Any) -> list[str]:
     return errors
 
 
-def _ask_plan(prompt: str, cfg: Config) -> tuple[dict[str, Any] | None, float]:
-    """调模型生成计划 JSON；首次输出非法时带着错误反馈重试一次。"""
+def _ask_plan(prompt: str, cfg: Config, max_tokens: int | None = None) -> tuple[dict[str, Any] | None, float]:
+    """调模型生成计划/程序 JSON；首次输出非法时带着错误反馈重试一次。
+
+    max_tokens：程序输出（多步 plan+模板）比单计划长得多，调用方应给更大的
+    token 预算——配置默认 300 连一个全键单计划都会被截断（finish=length）。
+    """
     started = time.perf_counter()
-    data = _ask_model(cfg, prompt)
+    data = _ask_model(cfg, prompt, max_tokens=max_tokens)
     if data is not None:
         errors = _validate_output(data)
         if errors:
@@ -717,7 +786,7 @@ def _ask_plan(prompt: str, cfg: Config) -> tuple[dict[str, Any] | None, float]:
                 + "\n- ".join(errors)
                 + "\n请严格按规则重新输出完整 JSON。"
             )
-            retried = _ask_model(cfg, retry_prompt)
+            retried = _ask_model(cfg, retry_prompt, max_tokens=max_tokens)
             if retried is not None:
                 data = retried
     return data, time.perf_counter() - started
@@ -756,7 +825,7 @@ def fallback_unknown(
     try:
         started = time.perf_counter()
         result.attempted = True
-        data, result.elapsed = _ask_plan(prompt, cfg)
+        data, result.elapsed = _ask_plan(prompt, cfg, max_tokens=max(cfg.llm_max_tokens, 900))
         if not data:
             return result
         plan = _to_plan(data, cfg, roles, idx)
@@ -835,7 +904,7 @@ def plan_with_context(
     )
     try:
         result.attempted = True
-        data, result.elapsed = _ask_plan(prompt, cfg)
+        data, result.elapsed = _ask_plan(prompt, cfg, max_tokens=max(cfg.llm_max_tokens, 900))
         if not data:
             result.error = "模型无输出或输出未通过校验"
             return result
@@ -878,18 +947,12 @@ def fallback(
 
     try:
         result.attempted = True
-        data, result.elapsed = _ask_plan(prompt, cfg)
+        data, result.elapsed = _ask_plan(prompt, cfg, max_tokens=max(cfg.llm_max_tokens, 900))
         if not data:
             result.error = "模型无输出或输出未通过校验"
             return result
-        plan = _to_plan(data, cfg, roles, idx)
-        if plan is None:
-            result.error = "模型输出未通过校验"
-            return result
-        plan.raw = question
-        plan.notes.append("由本地模型辅助理解")
-        result.plan = plan
-        result.used = True
+        # 兼容两种形态：规则没听懂的复合统计（占比/之差）模型可能输出 steps 程序
+        return _absorb_answer(result, data, question, cfg, roles, idx)
     except Exception as exc:  # noqa: BLE001 - 兜底必须吞掉所有异常
         result.error = f"{type(exc).__name__}: {exc}"[:120]
     return result
@@ -931,6 +994,45 @@ AGENT_RULES = """【Agent 意图理解规则】
 """
 
 
+def _absorb_answer(
+    result: LLMResult,
+    data: dict[str, Any],
+    question: str,
+    cfg: Config,
+    roles: Roles,
+    idx: dict[str, Any],
+) -> LLMResult:
+    """把模型输出（单计划 JSON 或 steps 程序）吸收进 LLMResult，供 agent/replan 共用。"""
+    if isinstance(data.get("steps"), list):
+        from .program import parse_program, validate_program
+
+        prog = parse_program(data)
+        if prog is None:
+            result.error = "程序结构非法"
+            return result
+        errs = validate_program(prog, _validate_output)
+        if errs:
+            result.error = "程序校验失败：" + "；".join(errs)
+            return result
+        result.program = prog
+        result.used = True
+        if prog.single_query:
+            # 单步程序退化为单计划通道：走现有回答格式化与历史记录
+            result.plan = _to_plan(prog.steps[0].plan, cfg, roles, idx)
+            if result.plan is not None:
+                result.plan.raw = question
+                result.plan.notes.append("由本地模型辅助理解")
+        return result
+    plan = _to_plan(data, cfg, roles, idx)
+    if plan is None:
+        result.error = "模型输出未通过校验"
+        return result
+    plan.raw = question
+    plan.notes.append("由本地模型辅助理解")
+    result.plan, result.used = plan, True
+    return result
+
+
 def agent_plan(
     question: str,
     history: Any,
@@ -938,10 +1040,11 @@ def agent_plan(
     roles: Roles,
     index: dict[str, Any],
 ) -> LLMResult:
-    """Agent 主通道：吃「当前问题 + 对话历史 + schema 值域」输出完整查询计划。
+    """Agent 主通道：吃「当前问题 + 对话历史 + schema 值域」输出查询计划或步骤程序。
 
-    history 是 memory.Conversation（或任何有 render() 的对象）；无历史时退化成
-    单轮解析。模型不可用/输出非法时 used=False，由调用方回退规则层结果。
+    复合统计（占比/之差/之和/分别统计）时模型输出 steps 程序（result.program）；
+    单步查询输出旧单计划（result.plan）。程序非法时经 _ask_plan 已带错误重试一次，
+    仍非法则 used=False 由调用方回退规则层结果。
     """
     result = LLMResult()
     if not cfg.llm_enabled or cfg.llm_provider == "none":
@@ -966,17 +1069,11 @@ def agent_plan(
     )
     try:
         result.attempted = True
-        data, result.elapsed = _ask_plan(prompt, cfg)
+        data, result.elapsed = _ask_plan(prompt, cfg, max_tokens=max(cfg.llm_max_tokens, 900))
         if not data:
             result.error = "模型无输出或输出未通过校验"
             return result
-        plan = _to_plan(data, cfg, roles, idx)
-        if plan is None:
-            result.error = "模型输出未通过校验"
-            return result
-        plan.raw = question
-        plan.notes.append("由本地模型辅助理解")
-        result.plan, result.used = plan, True
+        return _absorb_answer(result, data, question, cfg, roles, idx)
     except Exception as exc:  # noqa: BLE001 - 主通道异常必须可回退
         result.error = f"{type(exc).__name__}: {exc}"[:120]
     return result
@@ -989,17 +1086,34 @@ def agent_plan(
 # ---------------------------------------------------------------------------
 
 QC_RULES = """【质检重规划】
-你上一次给出的查询计划执行后结果为空。请判断是条件过严、字段选错，还是确实没有数据。
+你上一次给出的查询计划/程序执行后出了问题（见执行反馈）。请判断原因并修正。
 
 修正原则：
-- 如果是多个条件叠加导致过严（例如同时限定了年份和材料，但用户本意只要其中一个），
-  放宽最可能多余的那个条件后重新输出完整计划。
-- 如果字段选错，换成值域里更合适的字段或标准值。
+- 条件叠加过严（例如同时限定了年份和材料，但用户本意只要其中一个）→
+  放宽最可能多余的那个条件；
+- 字段选错 → 换成值域里更合适的字段或标准值；
+- 程序步骤错误（引用了 group 步做算术、缺少话术步骤、除零）→ 修正步骤结构；
 - 如果本意就是这些条件、库里确实没有，不要为了凑出数据而删条件：
-  保持原计划，调用方会如实告知「按该条件没有查到」。
+  保持原样，调用方会如实告知「按该条件没有查到」。
 
-仍然只输出 JSON，格式与之前完全一致。
+仍然按原输出协议输出完整 JSON（单计划或 steps 程序）。
 """
+
+
+def _replan_prompt_base(question: str, history: Any, idx: dict[str, Any]) -> str:
+    """重规划 prompt 的公共部分：系统协议 + 素材 + 历史 + 本轮问题。"""
+    history_text = ""
+    try:
+        history_text = history.render() if history is not None else ""
+    except Exception:  # noqa: BLE001
+        history_text = ""
+    return (
+        SYSTEM_PROMPT
+        + "\n" + _context_block(idx)
+        + "\n" + AGENT_RULES
+        + ("\n" + history_text if history_text else "")
+        + f"\n用户本轮问题：{question}\n"
+    )
 
 
 def replan(
@@ -1011,7 +1125,10 @@ def replan(
     roles: Roles,
     index: dict[str, Any],
 ) -> LLMResult:
-    """质检重规划：带着上一轮计划与执行反馈，让模型修正后重新输出完整计划。"""
+    """质检重规划：带着上一轮计划与执行反馈，让模型修正后重新输出。
+
+    输出协议与主通道一致（单计划或 steps 程序都能解析）。
+    """
     result = LLMResult()
     if not cfg.llm_enabled or cfg.llm_provider == "none":
         return result
@@ -1020,18 +1137,8 @@ def replan(
         return result
 
     idx = index or {}
-    history_text = ""
-    try:
-        history_text = history.render() if history is not None else ""
-    except Exception:  # noqa: BLE001
-        history_text = ""
-
     prompt = (
-        SYSTEM_PROMPT
-        + "\n" + _context_block(idx)
-        + "\n" + AGENT_RULES
-        + ("\n" + history_text if history_text else "")
-        + f"\n用户本轮问题：{question}\n"
+        _replan_prompt_base(question, history, idx)
         + f"你上一次输出的查询条件：{previous_plan_text or '（无）'}\n"
         + f"执行反馈：{feedback}\n"
         + "\n" + QC_RULES
@@ -1039,18 +1146,60 @@ def replan(
     )
     try:
         result.attempted = True
-        data, result.elapsed = _ask_plan(prompt, cfg)
+        data, result.elapsed = _ask_plan(prompt, cfg, max_tokens=max(cfg.llm_max_tokens, 900))
         if not data:
             result.error = "模型无输出或输出未通过校验"
             return result
-        plan = _to_plan(data, cfg, roles, idx)
-        if plan is None:
-            result.error = "模型输出未通过校验"
-            return result
-        plan.raw = question
-        plan.notes.append("由本地模型辅助理解")
-        plan.notes.append("质检后重新规划")
-        result.plan, result.used = plan, True
+        result = _absorb_answer(result, data, question, cfg, roles, idx)
+        if result.used and result.plan is not None:
+            result.plan.notes.append("质检后重新规划")
     except Exception as exc:  # noqa: BLE001
         result.error = f"{type(exc).__name__}: {exc}"[:120]
     return result
+
+
+# ---------------------------------------------------------------------------
+# ReAct 自检（reflect）：多步程序执行成功后，把「问题 + 程序 + 每步结果」送回
+# 模型验证一次「结果是否真的回答了问题」。只对多步程序触发（单步结果由
+# format_answer 的口径标题保证对齐），控制延迟。
+# ---------------------------------------------------------------------------
+
+REFLECT_PROMPT = """你是查询结果的质检员。判断「执行结果」是否真正回答了「用户问题」。
+
+检查点：
+1. 结果的口径和问题问的是同一件事吗（问占比答了占比、问之差答了差值）？
+2. 程序步骤的组合逻辑对吗（分子分母选对了、相减的方向对了、查的条件是问题问的）？
+3. 数值合理性：问题问「多几座/多多少」而答案出现负数，说明方向反了——话术应改为
+   如实陈述（例如「A 比 B 少 N 座」）或调换相减方向；占比应为 0~100% 之间的百分数。
+4. 有没有明显的答非所问（问两个管护人各自多少，只答了一个；问 A 却答成全库总数）？
+
+只输出 JSON：{"verdict": "ok" 或 "wrong", "feedback": "wrong 时用一句话说清哪里不对，ok 时为空"}
+"""
+
+
+def reflect_program(
+    question: str,
+    program_text: str,
+    result_summary: str,
+    cfg: Config,
+) -> tuple[bool, str]:
+    """多步程序自检。返回 (是否通过, 不通过时的反馈)。模型不可用时视为通过（不阻塞）。"""
+    if not cfg.llm_enabled or cfg.llm_provider == "none":
+        return True, ""
+    if not _service_available(cfg):
+        return True, ""
+    prompt = (
+        f"用户问题：{question}\n"
+        f"执行程序：{program_text}\n"
+        f"执行结果：{result_summary}\n\n"
+        + REFLECT_PROMPT
+    )
+    try:
+        data = _ask_model(cfg, prompt)
+        if not data:
+            return True, ""
+        if data.get("verdict") == "wrong":
+            return False, str(data.get("feedback") or "结果与问题不符")[:120]
+    except Exception:  # noqa: BLE001 - 自检失败不阻塞回答
+        return True, ""
+    return True, ""

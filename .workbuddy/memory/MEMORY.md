@@ -35,3 +35,18 @@
 - Clash TUN 代理会劫持发往内网 vLLM（192.168.1.239:4000）的 HTTP：排查兜底失效先 curl 探测再查代理。
 - llm.py 新增字段块时严禁把 json_col/json_ok 定义挤到使用之后（NameError 导致兜底静默失败，前科两次）。
 - 服务重启：`Stop-ScheduledTask QAWeb8771` → `Start-ScheduledTask QAWeb8771`。
+
+## 程序层（2026-12-09 晚，复合统计 Agent 化）
+
+- 唯一协议 = 步骤程序（qa_system/program.py）：query(标准计划JSON)/compute(AST 四则)/present(模板回填)。模型不产生数字：SQL 出数、算术代码算、模板只给话术。新统计需求不加代码，模型看算子说明自己组合步骤。
+- 关键坑：①max_tokens=300 会截断程序输出（finish=length→JSON 解析失败），agent/replan/fallback 全部 max(300,900)；②程序协议要求 plan 只填用到的键省 token；③_to_plan 裸计划守卫会拒全量 count 分母——execute_program 必须传 allow_bare=True；④程序里实体（manager/区县/桥名）索引映射失败绝不能静默丢条件（李明辉→全量 1951 前科），execute_program._entity_lost 拦截报错。
+- ReAct 两层（app._resolve_program）：①执行失败/实体丢失→replan 带反馈重生成一次；②成功后 reflect_program 自检（多步才跑）→不通过再重生成一次。实测抓到"比…多几座"方向反（-190）→重生成改"少 190 座"。
+- agent 闸门：_needs_history 或 _COMPOSITE_RE（占比/之差/之和/多几/比…多/加起来…）。规则裸计划在无历史时也开闸（防裸查抢答复合题）。
+- 已知限制：reflect 只跑一轮，负数差值话术修正不保证成功（模型随机）；parse 内部 fallback 与 app 层 agent 通道可能对裸计划双调模型（浪费一次调用，正确性不受影响）。
+- 回归：parse 82/0，--db 101/0/4，check_agent 18/0（含程序层 8 项单测）。
+
+## TOP-N/排名场景（2026-12-09 晚补充）
+
+- 「管桥最多的两人是谁」裸查 1951 的根因：group 维度白名单没有 manager——模型思考了但菜单上没有"管护人"可选，输出被拒回退裸计划。教训：**模型答错的场景先查"它有没有能力表达"，再查"有没有被允许思考"**。
+- semantics.yaml 加 manager 跨表维度（important_target 相关子查询，走 idx_imp_bridge_code 索引 0.07s）；协议加 order_dir（asc=最少的在前，默认 desc）+ TOP-N 说明。
+- _COMPOSITE_RE 补 TOP-N 信号：最多|最少|前N|排名|排行|谁(管理|负责)的桥最。

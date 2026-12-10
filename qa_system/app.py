@@ -24,9 +24,12 @@ from .db import (
 )
 from .demo import create_demo_session
 from .engine import run_query
-from .llm import agent_plan, chat_reply, fallback, fallback_unknown, replan
+from .llm import agent_plan, chat_reply, fallback, fallback_unknown, reflect_program, replan
+from .llm import _to_plan as _llm_to_plan
+from .llm import _validate_output as _llm_validate
 from .memory import Conversation, Turn
 from .nlp import NEED_TOPIC_REPLY, is_related, ordinal_nav, parse, snapshot
+from .program import execute_program
 
 # 规则和模型都没听懂时的反问，不再返回「没有找到符合条件的桥梁」
 RETRY_UNSURE_REPLY = (
@@ -49,6 +52,17 @@ def _locked_entity(plan) -> bool:
 # 这类问题保持确定性规则路径，送模型只会增加延迟和出错面。
 _MECHANICAL_RE = re.compile(
     r"^\s*(?:显示全部|全部显示|列出全部|全部列出|全都要看|还有吗|还有没有|继续|下一页|再列)\s*[?？]?\s*$"
+)
+
+
+# 复合统计信号：问题需要「查多个数再算」时，即使没有对话历史也要走 Agent
+# 通道（规则层只会单计划，占比/之差/之和这类问题它永远答不了）。
+_COMPOSITE_RE = re.compile(
+    r"占比|比例|百分之|几分之|之差|之和|总和|合计|平均|分别|相比|相差|差多少|差几"
+    r"|多多少|少多少|多几|少几|加起来|加在一起|相加|加总|倍"
+    r"|比.{0,14}(?:多|少|大|小)"
+    # TOP-N / 排名类（「管桥最多的两人是谁」规则层只会裸查全库）
+    r"|最多|最少|最大|最小|前[一二三四五六七八九十\d]+\s*[个名位]|排名|排行|top\d*|谁(?:管理|负责|管)的桥最|谁的桥最"
 )
 
 
@@ -172,18 +186,27 @@ class Session:
         # -------------------------------------------------------------------
         agent_used = False
         if (
-            len(hist) > 0
-            and self.cfg.llm_enabled
+            self.cfg.llm_enabled
             and ord_flag != 1
             and plan.intent not in {"identity", "explain", "read_only", "navigation"}
             and not _is_mechanical_followup(question)
-            and _needs_history(question, plan)
+            # 开闸条件（三选一）：① 有历史且本轮是追问；② 复合统计信号
+            # （规则层只会单计划，占比/之差它答不了）；③ 规则裸计划
+            # （没听懂，Agent 带值域卡重新理解，防止裸查全库抢答）
+            and (
+                _needs_history(question, plan)
+                or _COMPOSITE_RE.search(question or "")
+            )
         ):
             ap = agent_plan(question, hist, self.cfg, self.roles, self.index)
             plan.model_attempted = plan.model_attempted or ap.attempted
             plan.model_elapsed += ap.elapsed
             if ap.error:
                 plan.model_error = ap.error
+            if ap.used and ap.program is not None and not ap.program.single_query:
+                # 多步程序（占比/之差/之和/分别统计）：独立执行路径 + ReAct，
+                # 不进主流程（主流程的 run_query / fallback 只服务单计划）
+                return self._resolve_program(question, ap, hist, started)
             if ap.used and ap.plan is not None:
                 ap.plan.model_attempted = plan.model_attempted
                 ap.plan.model_elapsed = plan.model_elapsed
@@ -248,6 +271,9 @@ class Session:
             plan.model_elapsed += retry.elapsed
             if retry.error:
                 plan.model_error = retry.error
+            if retry.used and retry.program is not None and not retry.program.single_query:
+                # 兜底模型认为这是复合统计（占比/之差…）：转程序执行路径
+                return self._resolve_program(question, retry, hist, started)
             if retry.used and retry.plan is not None:
                 candidate = run_query(self.conn, retry.plan, self.cfg, self.roles, dialect=self.dialect)
                 retry.plan.model_attempted = plan.model_attempted
@@ -426,6 +452,113 @@ class Session:
             "last_list": self.last_list,
             "history": hist.to_list(),
             "qc_used": qc_used,
+        }
+
+    # -------------------------------------------------------------------
+    # 多步程序执行路径（ReAct 落地）：复合统计（占比/之差/之和/分别统计）
+    # 由模型输出步骤程序，本方法逐步执行并做两层质检：
+    #   ① 执行失败（校验不过/步骤报错/除零）→ 带反馈重新生成程序（一次）；
+    #   ② 执行成功后 reflect 自检（模型验证结果是否回答了问题）→
+    #      不通过则带反馈重新生成（一次）。
+    # 每层只重试一次：两层都失败则如实告知，绝不带错误结果糊弄。
+    # -------------------------------------------------------------------
+    def _resolve_program(self, question: str, ap, hist: Conversation, started: float) -> dict:
+        prex = execute_program(
+            ap.program, self.conn, self.cfg, self.roles, self.dialect,
+            _llm_to_plan, _llm_validate, index=self.index,
+        )
+        total_elapsed = ap.elapsed
+        replanned = False
+
+        def _retry_program(feedback: str) -> None:
+            nonlocal prex, total_elapsed, replanned
+            rp = replan(question, hist, prex.program_text or ap.program.describe(),
+                        feedback, self.cfg, self.roles, self.index)
+            total_elapsed += rp.elapsed
+            if rp.error:
+                prex.error = prex.error or rp.error
+            if rp.program is not None:
+                candidate = execute_program(
+                    rp.program, self.conn, self.cfg, self.roles, self.dialect,
+                    _llm_to_plan, _llm_validate, index=self.index,
+                )
+                if candidate.ok:
+                    prex, replanned = candidate, True
+                else:
+                    prex.error = candidate.error or prex.error
+
+        # ① 执行失败 → 带反馈重生成一次
+        if not prex.ok:
+            _retry_program(f"程序执行失败：{prex.error}")
+
+        # ② reflect 自检：结果是否真正回答了问题（只对成功的结果做）
+        if prex.ok:
+            summary = "；".join(f"{k}={v}" for k, v in prex.values.items())
+            ok, fb = reflect_program(question, prex.program_text, summary, self.cfg)
+            if not ok:
+                _retry_program(f"自检发现结果可能答非所问：{fb}")
+
+        notes: list[str] = ["多步计算程序"]
+        if replanned:
+            notes.append("质检后重新生成程序")
+
+        # 历史写入：程序轮记程序摘要；快照取最后一个查询步（供后续规则承接追问）
+        new_ctx = None
+        query_steps = [s for s in ap.program.steps if hasattr(s, "plan")]
+        if prex.ok and query_steps:
+            try:
+                last_plan = _llm_to_plan(query_steps[-1].plan, self.cfg, self.roles, self.index)
+                if last_plan is not None:
+                    last_plan.raw = question
+                    new_ctx = snapshot(last_plan)
+            except Exception:  # noqa: BLE001 - 快照失败不影响回答
+                new_ctx = None
+        if new_ctx is not None:
+            self.context = new_ctx
+        final_value = None
+        if prex.ok and prex.values:
+            last_val = list(prex.values.values())[-1]
+            final_value = last_val if isinstance(last_val, (int, float)) else None
+
+        if prex.ok:
+            answer = prex.answer
+            route = "program"
+        else:
+            answer = (
+                "这个问题需要多步计算，我暂时没能给出可靠结果"
+                f"（{prex.error or '未能生成可执行的程序'}）。\n"
+                "可以换个问法，例如先问「需要重建的桥梁有多少座」再追问「占比是多少」。"
+            )
+            route = "clarify"
+
+        hist.add(Turn(
+            question=question,
+            plan_text=prex.program_text if prex.ok else "（程序执行失败）",
+            intent="program",
+            snapshot=new_ctx,
+            total=int(final_value) if final_value is not None and float(final_value).is_integer() else None,
+            route=route,
+        ))
+
+        return {
+            "answer": answer,
+            "navigation": None,
+            "suggestions": [],
+            "sql": "",
+            "params": [],
+            "plan": prex.program_text if prex.ok else "（程序执行失败）",
+            "rows": [],
+            "model_used": True,
+            "model_attempted": True,
+            "model_elapsed": round(total_elapsed, 3),
+            "model_error": "" if prex.ok else (prex.error or ""),
+            "route": route,
+            "elapsed": round(time.perf_counter() - started, 3),
+            "notes": notes,
+            "context": new_ctx,
+            "last_list": self.last_list,
+            "history": hist.to_list(),
+            "qc_used": replanned,
         }
 
     def ask(self, question: str, verbose: bool = False) -> str:

@@ -107,6 +107,15 @@ dimensions:
       END
     aliases: [隐患状态, 问题状态]
 
+  # ---- 跨表维度（important_target，走 idx_imp_bridge_code 表达式索引）----
+  - id: manager
+    label: 管护人
+    sql: >-
+      (SELECT i.fields ->> '管护联络人' FROM important_target i
+       WHERE i.fields ->> '桥梁编号' = (q.fields ->> 'bridgeCode')
+       AND i.fields ->> '管护联络人' IS NOT NULL LIMIT 1)
+    aliases: [管护人, 管理人员, 管护联络人, 负责人, 各管护人, 每个管护人, 谁管理, 谁负责]
+
 # 以下维度依赖 important_target 表，需要先给 fields->>'桥梁编号' 建表达式索引，
 # 否则分组会退化为 1951 次全表扫描。建好索引后取消注释即可启用。
 #

@@ -21,8 +21,9 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from qa_system.config import Config
 from qa_system.db import Roles, load_index
-from qa_system.llm import agent_plan
+from qa_system.llm import _validate_output, agent_plan
 from qa_system.memory import Conversation, Turn
+from qa_system.program import execute_program, eval_expr, parse_program, validate_program
 
 USE_LLM = "--no-llm" not in sys.argv
 
@@ -113,6 +114,72 @@ def check_agent(cfg: Config, roles: Roles, idx: dict) -> tuple[int, int]:
     return passed, failed
 
 
+def check_program() -> tuple[int, int]:
+    """程序层单测：求值器白名单、程序校验、percent 格式、恶意表达式拒绝。"""
+    passed = failed = 0
+
+    def check(desc: str, ok: bool) -> None:
+        nonlocal passed, failed
+        print(f"  [{'OK' if ok else 'FAIL'}] {desc}")
+        passed, failed = (passed + 1, failed) if ok else (passed, failed + 1)
+
+    check("算术求值 s1/s2", abs(eval_expr("s1 / s2", {"s1": 259, "s2": 1951}) - 259 / 1951) < 1e-9)
+    check("算术求值 s1-s2", eval_expr("s1 - s2", {"s1": 1637, "s2": 314}) == 1323.0)
+    for bad in ('__import__("os")', "s1 ** s2", "s3 + 1"):
+        try:
+            eval_expr(bad, {"s1": 1, "s2": 2})
+            check(f"恶意/非法表达式被拒绝：{bad}", False)
+        except Exception:
+            check(f"恶意/非法表达式被拒绝：{bad}", True)
+
+    prog = parse_program({"steps": [
+        {"id": "s1", "type": "query", "plan": {"intent": "count", "remedy_plan": "拆除重建"}},
+        {"id": "s2", "type": "query", "plan": {"intent": "count"}},
+        {"id": "s3", "type": "compute", "expr": "s1 / s2", "format": "percent"},
+        {"id": "s4", "type": "present", "template": "需要重建的桥 {s1} 座，共 {s2} 座，占比 {s3}"},
+    ]})
+    check("占比例子程序校验通过", prog is not None and not validate_program(prog, _validate_output))
+
+    bad = parse_program({"steps": [
+        {"id": "s1", "type": "query", "plan": {"intent": "group", "group_dim": "township"}},
+        {"id": "s2", "type": "compute", "expr": "s1 + 1"},
+    ]})
+    check("group 结果参与算术被拒绝", bool(validate_program(bad, _validate_output)))
+
+    bad2 = parse_program({"steps": [
+        {"id": "s1", "type": "query", "plan": {"intent": "count"}},
+        {"id": "s2", "type": "compute", "expr": "s9 + 1"},
+    ]})
+    check("悬空步骤引用被拒绝", bool(validate_program(bad2, _validate_output)))
+    return passed, failed
+
+
+def check_program_exec(cfg: Config, roles: Roles, idx: dict) -> tuple[int, int]:
+    """程序执行端到端：模型生成 → 执行 → 数字正确（需要 vLLM 在线）。"""
+    passed = failed = 0
+    from qa_system.db import connect, introspect, detect_roles
+
+    from qa_system.llm import _to_plan
+
+    conn = connect(cfg)
+    cols = introspect(conn, cfg)
+    real_roles = detect_roles(cols, cfg)
+    try:
+        r = agent_plan("需要重建的桥占比多少", Conversation(), cfg, real_roles, idx)
+        if r.program:
+            prex = execute_program(r.program, conn, cfg, real_roles, "postgres",
+                                   _to_plan, _validate_output, index=idx)
+            ok = prex.ok and "259" in prex.answer and "1951" in prex.answer and "%" in prex.answer
+            print(f"  [{'OK' if ok else 'FAIL'}] 占比程序执行：{prex.answer[:70] or prex.error[:70]}")
+            passed, failed = (passed + 1, failed) if ok else (passed, failed + 1)
+        else:
+            print(f"  [FAIL] 占比程序未生成：{r.error[:60]}")
+            failed += 1
+    finally:
+        conn.close()
+    return passed, failed
+
+
 def main() -> int:
     cfg = Config.from_env()
     roles = mock_roles()
@@ -123,9 +190,17 @@ def main() -> int:
     p, f = check_memory()
     total_pass, total_fail = total_pass + p, total_fail + f
 
+    print("\n=== 程序层（IR/求值器/校验器）===")
+    p, f = check_program()
+    total_pass, total_fail = total_pass + p, total_fail + f
+
     if USE_LLM:
         print("\n=== Agent 多轮意图理解（需要 vLLM 在线）===")
         p, f = check_agent(cfg, roles, idx)
+        total_pass, total_fail = total_pass + p, total_fail + f
+
+        print("\n=== 程序执行端到端（需要 vLLM 在线）===")
+        p, f = check_program_exec(cfg, roles, idx)
         total_pass, total_fail = total_pass + p, total_fail + f
     else:
         print("\n（--no-llm：跳过 Agent 通道验证）")

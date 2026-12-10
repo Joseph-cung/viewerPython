@@ -50,3 +50,16 @@
 - 「管桥最多的两人是谁」裸查 1951 的根因：group 维度白名单没有 manager——模型思考了但菜单上没有"管护人"可选，输出被拒回退裸计划。教训：**模型答错的场景先查"它有没有能力表达"，再查"有没有被允许思考"**。
 - semantics.yaml 加 manager 跨表维度（important_target 相关子查询，走 idx_imp_bridge_code 索引 0.07s）；协议加 order_dir（asc=最少的在前，默认 desc）+ TOP-N 说明。
 - _COMPOSITE_RE 补 TOP-N 信号：最多|最少|前N|排名|排行|谁(管理|负责)的桥最。
+
+## 界面去技术化（2026-12-10）
+
+- 前端去掉：SQL 折叠块/显示按钮/toggleSql、路由标签（正则直出/大模型兜底/范围外已拒答等）、「规则优先·大模型兜底」badge、快捷按钮「测大模型」字样；欢迎语改用户视角。回答正文不再拼「（大模型理解：…）」前缀。
+- route/model_used/elapsed 仍留在 API 响应里（诊断用，前端不渲染）。
+- 范围外路径事实：模型在线时闲聊/无关问题全部由 chat_reply 兜底（实测天气问题被接住引导回桥梁），「拒答」只在模型离线降级时出现。保留的两个非兜底路径有正当理由：写操作拒绝（只读安全边界）、信息不足反问（need_bridge/need_topic）。
+
+## 能力自述流式 + 快捷问法分组（2026-12-10）
+
+- identity 意图改为大模型流式生成（llm.chat_stream：openai SSE / ollama stream 双 provider），web._send_stream chunked text/plain 推送，前端按 content-type 分流逐段渲染（首字节 0.08s）。IDENTITY_SYSTEM_PROMPT 只给能力素材不给稿子；模型不可用降级固定话术（run_query special_replies 保留）。
+- 快捷问法按能力分组（.quick-title 小标题）：基础查询/统计与分布/比较与排名/多轮追问/联系人与其他，16 项覆盖简单到复合场景。
+- 前端复制按钮抽 addCopyButton 共用；流式分支结构与 addMessage 一致（bubble+meta）。
+- 流式响应禁止用 Transfer-Encoding: chunked——标准库 http.server 默认 HTTP/1.0，浏览器不解 chunked 帧，长度头（6/15…）漏进正文。正解：HTTP/1.0 流式语义（不带 Content-Length，写完关连接，Connection: close + close_connection=True）。

@@ -14,7 +14,9 @@ from .app import format_error, open_db_session, open_demo_session
 from .config import Config
 from .db import problem_condition, review_condition
 from .engine import execute
+from .llm import IDENTITY_SYSTEM_PROMPT, chat_stream
 from .memory import Conversation
+from .nlp import _IDENTITY_RE
 
 PAGE_PATH = Path(__file__).parent / "frontend" / "index.html"
 
@@ -144,6 +146,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_stream(self, gen) -> None:
+        """流式响应：模型逐段生成，逐段推给前端（能力自述等自由文本）。
+
+        注意不能用 Transfer-Encoding: chunked——标准库 http.server 默认
+        HTTP/1.0，浏览器不会解 chunked 帧，长度头会漏进正文（前科）。
+        HTTP/1.0 的流式语义：不带 Content-Length，写到连接关闭为止。
+        """
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            for piece in gen:
+                if not piece:
+                    continue
+                self.wfile.write(piece.encode("utf-8"))
+                self.wfile.flush()
+        except Exception:  # noqa: BLE001 - 中途断流以已发内容为准
+            pass
+        finally:
+            self.close_connection = True
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/health":
@@ -171,6 +195,13 @@ class Handler(BaseHTTPRequestHandler):
             source = payload.get("source", "demo")
             if not question:
                 raise ValueError("问题不能为空")
+            # 能力自述类问题（你是谁/你能做什么）：走大模型流式生成，不预设
+            # 固定答案。模型不可用时静默落回常规路径（固定话术降级）。
+            if _IDENTITY_RE.search(question):
+                gen = chat_stream(question, self.cfg, IDENTITY_SYSTEM_PROMPT)
+                if gen is not None:
+                    self._send_stream(gen)
+                    return
             session = open_demo_session(self.cfg) if source == "demo" else open_db_session(self.cfg)
             try:
                 # 必须走 Session.resolve：它包含大模型兜底、多轮承接与「（大模型理解：…）」标记。

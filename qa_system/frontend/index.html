@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NCQL 桥梁智能问答</title>
+<title>桥梁核查问答</title>
 <style>
   :root {
     color-scheme: light;
@@ -45,13 +45,8 @@
     font-size: 11px; font-weight: 700; letter-spacing: 1.2px; color: #9ca3af;
     text-transform: uppercase; margin: 0 0 10px 2px;
   }
-  .seg { display: flex; background: #f1f5f9; border-radius: 9px; padding: 3px; margin-bottom: 24px; }
-  .seg button {
-    flex: 1; border: 0; background: transparent; color: var(--muted); font-size: 12.5px;
-    padding: 7px 4px; border-radius: 7px; cursor: pointer; transition: .15s;
-  }
-  .seg button.active { background: #fff; color: var(--accent); font-weight: 600; box-shadow: 0 1px 4px rgba(16,24,40,.1); }
   .quick { display: flex; flex-direction: column; gap: 7px; margin-bottom: 24px; }
+  .quick-title { font-size: 11px; color: #93c5fd; font-weight: 600; margin: 10px 0 1px; letter-spacing: 1px; }
   .quick button {
     text-align: left; border: 1px solid var(--line); background: #fff; color: var(--text);
     padding: 9px 11px; border-radius: 9px; cursor: pointer; font-size: 13px; transition: .15s;
@@ -80,10 +75,6 @@
     display: flex; align-items: center; padding: 0 24px; gap: 12px;
   }
   header h2 { margin: 0; font-size: 15px; font-weight: 600; }
-  .badge {
-    font-size: 11px; padding: 3px 9px; border-radius: 20px; background: var(--accent-soft);
-    color: var(--accent); font-weight: 600;
-  }
   .header-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
   .btn {
     border: 1px solid var(--line); background: #fff; color: var(--muted); border-radius: 8px;
@@ -107,15 +98,7 @@
   .msg.me .bubble { background: var(--accent-soft); border-color: #dbeafe; }
   .meta { font-size: 11px; color: #9ca3af; margin-top: 8px; display: flex; gap: 12px; align-items: center; }
   .meta button { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 11px; padding: 0; }
-  .route { display: inline-flex; align-items: center; border-radius: 12px; padding: 1px 7px; font-weight: 600; }
-  .route.rules { color: #475569; background: #f1f5f9; }
-  .route.identity { color: #0f766e; background: #f0fdfa; }
-  .route.llm { color: #6d28d9; background: #f3e8ff; }
-  .route.chat { color: #6d28d9; background: #f3e8ff; }
-  .route.clarify { color: #b45309; background: #fffbeb; }
-  .route.out_of_scope { color: #64748b; background: #f8fafc; }
-  .route.read_only { color: #b91c1c; background: #fef2f2; }
-  details.suggest-bar {
+  .suggest-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -142,13 +125,7 @@
   cursor: pointer;
 }
 .nav-btn:active { opacity: 0.85; }
-.sql { margin-top: 9px; font-size: 11.5px; color: var(--muted); }
   .notes { margin-top: 8px; font-size: 12px; color: #b45309; background: rgba(245, 158, 11, 0.08); border-radius: 8px; padding: 6px 9px; }
-  details.sql summary { cursor: pointer; color: var(--accent); }
-  details.sql pre {
-    background: #f8fafc; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px;
-    white-space: pre-wrap; word-break: break-all; font: 11.5px/1.55 Consolas, Monaco, monospace; margin: 8px 0 0;
-  }
   .thinking { color: var(--muted); font-size: 12px; }
 
   .composer {
@@ -179,35 +156,37 @@
 <aside>
   <div class="brand">
     <div class="logo">桥</div>
-    <div><h1>NCQL 桥梁问答</h1><p>智能核查助手 · v1.0</p></div>
-  </div>
-
-  <div class="section-title">数据源</div>
-  <div class="seg">
-    <button id="src-db" class="active" onclick="setSource('db')">真实数据库</button>
-    <button id="src-demo" onclick="setSource('demo')">演示数据</button>
+    <div><h1>桥梁核查问答</h1><p>智能核查助手</p></div>
   </div>
 
   <div class="section-title">快捷提问</div>
   <div class="quick" id="quick">
+    <div class="quick-title">基础查询</div>
     <button onclick="ask(this.dataset.q)" data-q="查出来有问题的桥梁有哪些"><span>01</span>查出来有问题的桥梁有哪些</button>
-    <button onclick="ask(this.dataset.q)" data-q="异常的桥梁有多少个"><span>02</span>异常的桥梁有多少个</button>
-    <button onclick="ask(this.dataset.q)" data-q="正常的桥梁有多少个"><span>03</span>正常的桥梁有多少个</button>
-    <button onclick="ask(this.dataset.q)" data-q="未核查的桥梁有多少个"><span>04</span>未核查的桥梁有多少个</button>
-    <button onclick="ask(this.dataset.q)" data-q="一共有多少座有问题的桥梁"><span>05</span>一共有多少座有问题的桥梁</button>
-    <button onclick="ask(this.dataset.q)" data-q="按乡镇统计问题桥梁数量"><span>06</span>按乡镇统计问题桥梁数量</button>
-    <button onclick="ask(this.dataset.q)" data-q="醴陵市有多少问题桥梁"><span>07</span>醴陵市有多少问题桥梁</button>
-    <button onclick="ask(this.dataset.q)" data-q="炎陵县有多少问题桥梁"><span>08</span>炎陵县有多少问题桥梁</button>
-    <button onclick="ask(this.dataset.q)" data-q="鸭婆桥有什么问题"><span>09</span>鸭婆桥有什么问题</button>
-    <button onclick="ask(this.dataset.q)" data-q="没有问题的桥梁有哪些"><span>10</span>没有问题的桥梁有哪些</button>
-    <button onclick="ask(this.dataset.q)" data-q="哪些桥该拆了"><span>11</span>哪些桥该拆了（测大模型）</button>
-    <button onclick="ask(this.dataset.q)" data-q="桥梁状况不太好的有哪些"><span>12</span>状况不太好的桥（测大模型）</button>
-    <button onclick="ask(this.dataset.q)" data-q="你能做什么"><span>13</span>你能做什么（能力自述）</button>
+    <button onclick="ask(this.dataset.q)" data-q="醴陵市的桥梁有哪些"><span>02</span>醴陵市的桥梁有哪些</button>
+    <button onclick="ask(this.dataset.q)" data-q="鸭婆桥的经纬度是多少"><span>03</span>鸭婆桥的经纬度是多少</button>
+    <div class="quick-title">统计与分布</div>
+    <button onclick="ask(this.dataset.q)" data-q="异常的桥梁有多少个"><span>04</span>异常的桥梁有多少个</button>
+    <button onclick="ask(this.dataset.q)" data-q="按乡镇统计问题桥梁数量"><span>05</span>按乡镇统计问题桥梁数量</button>
+    <button onclick="ask(this.dataset.q)" data-q="各乡镇的隐患程度分布"><span>06</span>各乡镇的隐患程度分布</button>
+    <button onclick="ask(this.dataset.q)" data-q="拥有超过10个桥梁的乡镇有哪些"><span>07</span>拥有超过10个桥梁的乡镇有哪些</button>
+    <div class="quick-title">比较与排名</div>
+    <button onclick="ask(this.dataset.q)" data-q="需要重建的桥占比多少"><span>08</span>需要重建的桥占比多少</button>
+    <button onclick="ask(this.dataset.q)" data-q="严重缺损的桥比中等缺损的多几座"><span>09</span>严重缺损的桥比中等缺损的多几座</button>
+    <button onclick="ask(this.dataset.q)" data-q="管理的桥数量最多的两人是谁"><span>10</span>管桥最多的两人是谁</button>
+    <button onclick="ask(this.dataset.q)" data-q="桥梁最少的3个区县"><span>11</span>桥梁最少的3个区县</button>
+    <div class="quick-title">多轮追问（连续提问体验记忆）</div>
+    <button onclick="ask(this.dataset.q)" data-q="2000年以后建的桥"><span>12</span>2000年以后建的桥 → 再问「其中混凝土的」</button>
+    <button onclick="ask(this.dataset.q)" data-q="拱桥以外的桥梁有哪些"><span>13</span>拱桥以外的桥梁有哪些（取反）</button>
+    <div class="quick-title">联系人与其他</div>
+    <button onclick="ask(this.dataset.q)" data-q="肖中明的手机号是多少"><span>14</span>肖中明的手机号是多少</button>
+    <button onclick="ask(this.dataset.q)" data-q="北斗村在哪个镇"><span>15</span>北斗村在哪个镇</button>
+    <button onclick="ask(this.dataset.q)" data-q="你能做什么"><span>16</span>你能做什么</button>
   </div>
 
   <div class="section-title">数据概览</div>
   <div class="stats">
-    <div class="stat"><b id="st-total">—</b><small>NCQL 记录</small></div>
+    <div class="stat"><b id="st-total">—</b><small>桥梁总数</small></div>
     <div class="stat anomaly"><b id="st-anomaly">—</b><small>异常桥梁</small></div>
     <div class="stat problem"><b id="st-problem">—</b><small>问题桥梁</small></div>
     <div class="stat"><b id="st-normal">—</b><small>正常/无异常</small></div>
@@ -219,18 +198,14 @@
 
   <div class="aside-foot">
     <div><span class="dot"></span><span id="status">正在连接…</span></div>
-    所有查询强制限定 project_code='NCQL'<br>用户输入仅作参数绑定，防止注入
+    桥梁数据由数据库实时计算，回答口径随每次提问标注
   </div>
 </aside>
 
 <main>
   <header>
     <h2>桥梁核查问答</h2>
-    <span class="badge">NCQL 项目</span>
-    <span class="badge" id="src-badge">真实数据库</span>
-    <span class="badge">规则优先 · 大模型兜底</span>
     <div class="header-actions">
-      <button class="btn" id="sql-toggle" onclick="toggleSql()">显示 SQL</button>
       <button class="btn" onclick="clearLog()">清空对话</button>
     </div>
   </header>
@@ -238,13 +213,13 @@
   <div id="log">
     <div class="msg">
       <div class="avatar">AI</div>
-      <div class="bubble">您好，我是桥梁核查问答助手。桥梁数据问题我查数据库回答（数字都由 SQL 计算，保证准确）；其他普通问题由大模型直接回答。试着问我：
+      <div class="bubble">您好，我是桥梁核查问答助手。桥梁数据的问题我会查数据库给出准确结果，其他问题也可以直接聊。试着问我：
 · 查出来有问题的桥梁有哪些
-· 一共有多少座有问题的桥梁
-· 按乡镇统计问题桥梁数量
-· 问完一句可以追问：「那醴陵市呢」
+· 需要重建的桥占比多少
+· 管理的桥数量最多的两人是谁
+· 问完一句可以追问：「那醴陵市呢」「其中混凝土的」
 
-注意区分：“异常”指 InSAR 形变异常（1637 座），“正常/无异常”指无 InSAR 异常（314 座）；“有问题”指隐患等级 ≥ 1（14 座），“没有问题”指隐患等级 < 1（1937 座）；“未核查”指 review 不在 1/2 中（当前 0 座）。</div>
+提示：“异常”指 InSAR 形变异常（1637 座），“正常”指无 InSAR 异常（314 座）；“有问题”指隐患等级 ≥ 1（14 座），“没有问题”指隐患程度为无（314 座）。</div>
     </div>
   </div>
 
@@ -260,8 +235,7 @@
 <script>
 const log = document.getElementById('log');
 const q = document.getElementById('q');
-let source = 'db';
-let showSql = false;
+let source = 'db';  // 正式版固定走数据库，前端不再提供数据源切换
 // 会话标识：本次打开页面内的所有问答共享一份上下文记忆（支持「那醴陵市呢」式追问）
 let sessionId = (crypto.randomUUID ? crypto.randomUUID() : 's' + Date.now() + Math.random().toString(36).slice(2));
 
@@ -312,45 +286,22 @@ function addMessage(role, text, extra) {
     hint.textContent = '⚠ ' + extra.notes.join('；');
     bubble.append(hint);
   }
-  if (extra && extra.sql) {
-    const d = document.createElement('details');
-    d.className = 'sql';
-    if (showSql) d.open = true;
-    const s = document.createElement('summary');
-    s.textContent = '查看执行的 SQL';
-    const pre = document.createElement('pre');
-    pre.textContent = extra.sql + '\n\n参数: ' + JSON.stringify(extra.params || []);
-    d.append(s, pre);
-    bubble.append(d);
-  }
   const meta = document.createElement('div');
   meta.className = 'meta';
-  if (role !== '我' && extra && extra.route) {
-    const route = document.createElement('span');
-    route.className = 'route ' + extra.route;
-    const seconds = Number(extra.elapsed || 0).toFixed(2);
-    const labels = {
-      llm: '大模型兜底',
-      chat: '大模型自由问答',
-      rules: '正则直出',
-      identity: '身份/能力自述',
-      clarify: extra.model_attempted ? '大模型未确定 · 已反问' : '需要补充问题',
-      out_of_scope: '范围外 · 已拒答',
-      read_only: '只读系统 · 已拒绝操作'
-    };
-    route.textContent = (labels[extra.route] || extra.route) + ' · ' + seconds + 's';
-    meta.append(route);
-  }
   if (role !== '我' && text) {
-    const copy = document.createElement('button');
-    copy.textContent = '复制回答';
-    copy.onclick = () => navigator.clipboard.writeText(text).then(() => { copy.textContent = '已复制'; setTimeout(() => copy.textContent = '复制回答', 1200); });
-    meta.append(copy);
+    addCopyButton(meta, text);
   }
   bubble.append(meta);
   div.append(avatar, bubble);
   log.append(div);
   scroll();
+}
+
+function addCopyButton(meta, text) {
+  const copy = document.createElement('button');
+  copy.textContent = '复制回答';
+  copy.onclick = () => navigator.clipboard.writeText(text).then(() => { copy.textContent = '已复制'; setTimeout(() => copy.textContent = '复制回答', 1200); });
+  meta.append(copy);
 }
 
 async function ask(preset) {
@@ -370,31 +321,39 @@ async function ask(preset) {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({question: text, source: source, session_id: sessionId})
     });
-    const data = await r.json();
-    waiting.remove();
-    if (data.error) addMessage('AI', '查询失败：' + data.error);
-    else addMessage('AI', data.answer, data);
+    const ct = r.headers.get('content-type') || '';
+    if (ct.includes('text/plain')) {
+      // 流式回答（能力自述等自由文本）：逐段渲染
+      waiting.remove();
+      const div = document.createElement('div');
+      div.className = 'msg';
+      div.innerHTML = '<div class="avatar">AI</div><div class="bubble"></div><div class="meta"></div>';
+      const bubble = div.querySelector('.bubble');
+      log.append(div);
+      const reader = r.body.getReader();
+      const dec = new TextDecoder('utf-8');
+      let full = '';
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        full += dec.decode(value, {stream: true});
+        bubble.textContent = full;
+        scroll();
+      }
+      addCopyButton(div.querySelector('.meta'), full);
+      scroll();
+    } else {
+      const data = await r.json();
+      waiting.remove();
+      if (data.error) addMessage('AI', '查询失败：' + data.error);
+      else addMessage('AI', data.answer, data);
+    }
   } catch (e) {
     waiting.remove();
     addMessage('AI', '请求失败：' + e);
   }
   btn.disabled = false;
   q.focus();
-}
-
-function setSource(next) {
-  source = next;
-  document.getElementById('src-db').classList.toggle('active', next === 'db');
-  document.getElementById('src-demo').classList.toggle('active', next === 'demo');
-  document.getElementById('src-badge').textContent = next === 'db' ? '真实数据库' : '演示数据（3条）';
-  loadStats();
-}
-
-function toggleSql() {
-  showSql = !showSql;
-  document.getElementById('sql-toggle').classList.toggle('on', showSql);
-  document.getElementById('sql-toggle').textContent = showSql ? '隐藏 SQL' : '显示 SQL';
-  document.querySelectorAll('details.sql').forEach(d => d.open = showSql);
 }
 
 function clearLog() {
@@ -417,7 +376,7 @@ async function loadStats() {
     document.getElementById('st-problem').textContent = d.problem ?? '—';
     document.getElementById('st-region').textContent = d.regions ?? '—';
     document.getElementById('st-city').textContent = d.cities ?? '—';
-    document.getElementById('status').textContent = source === 'db' ? '数据库连接正常' : '演示数据已就绪';
+    document.getElementById('status').textContent = '数据库连接正常';
   } catch (e) {
     document.getElementById('status').textContent = '统计加载失败';
   }

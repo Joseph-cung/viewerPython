@@ -336,13 +336,9 @@ class Session:
         else:
             route = "rules"
 
-        parts: list[str] = []
-        if model_used:
-            detail = plan.describe(include_intent=False)
-            parts.append(f"（大模型理解：{detail or '未能提取出条件'}）")
-        elif route == "clarify" and plan.model_attempted:
-            parts.append("（大模型已尝试，但未能确定统计条件）")
-        parts.append(result["answer"])
+        # 面向用户只给结果本身；路由/模型参与是内部诊断信息（route 字段仍在
+        # API 响应里，供排查用），不再拼进回答正文。
+        parts: list[str] = [result["answer"]]
         # 说清楚了却查不到，多半是这个口径的字段在本地库里为空，
         # 不解释的话用户只会觉得「系统坏了」
         if plan.problem and not result["rows"]:

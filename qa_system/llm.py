@@ -1203,3 +1203,118 @@ def reflect_program(
     except Exception:  # noqa: BLE001 - 自检失败不阻塞回答
         return True, ""
     return True, ""
+
+
+# ---------------------------------------------------------------------------
+# 流式自由问答（能力自述等）：模型逐段生成，前端逐段渲染。
+# 不预设固定答案——只给模型能力素材，由它自己组织话术。
+# ---------------------------------------------------------------------------
+
+IDENTITY_SYSTEM_PROMPT = (
+    "你是「NCQL 桥梁核查问答助手」，一个查询桥梁核查数据的智能体。\n"
+    "用户正在问你是什么、能做什么。请用你的风格自然地介绍自己，不要背诵模板。\n"
+    "\n你的真实能力（介绍素材，按需取舍，不要逐条罗列全部）：\n"
+    "- 数量统计：异常/正常/有问题的桥梁数量\n"
+    "- 条件筛选与明细：按隐患程度、处置方案、建成年份、结构材料、区县乡镇等\n"
+    "- 分组统计与交叉分布：各乡镇、各区县、各年代\n"
+    "- 复合计算：占比、之差、之和、分别统计（如「需要重建的桥占比多少」「严重缺损比中等缺损多几座」）\n"
+    "- 排名与TopN：管理的桥最多的两人、桥梁最少的3个区县\n"
+    "- 单桥详情与导航：坐标、建成年份、管护联络人\n"
+    "- 多轮追问：先问「2000年以后建的桥」再追问「其中混凝土的是哪些」，会自动沿用上一问条件\n"
+    "- 普通闲聊也能接住，但桥梁数字一律查数据库，不编造\n"
+    "\n要求：简体中文，口语自然，长度适中（不要超过 200 字），用第一人称。"
+)
+
+
+def chat_stream(question: str, cfg: Config, system: str):
+    """流式自由文本回答。返回生成器（逐段 yield 文本增量）；不可用/失败返回 None。
+
+    与 chat_reply 的区别：不等待完整回复，边生成边产出，供 Web 逐段推给前端。
+    任何中途异常都会终止生成器（调用方以已收到的文本为准）。
+    """
+    if not cfg.llm_enabled or cfg.llm_provider == "none":
+        return None
+    if not _service_available(cfg):
+        return None
+    if cfg.llm_provider == "openai":
+        return _stream_openai(cfg, question, system)
+    if cfg.llm_provider == "ollama":
+        return _stream_ollama(cfg, question, system)
+    return None
+
+
+def _stream_openai(cfg: Config, question: str, system: str):
+    """OpenAI 兼容流式：逐行解析 SSE，yield content 增量。"""
+    payload = {
+        "model": cfg.llm_model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": question},
+        ],
+        "temperature": cfg.llm_temperature,
+        "max_tokens": max(cfg.llm_max_tokens, 900),
+        "stream": True,
+    }
+    if cfg.llm_extra_params:
+        payload.update(cfg.llm_extra_params)
+    req = urllib.request.Request(
+        cfg.llm_endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=_headers(cfg),
+        method="POST",
+    )
+    produced = False
+    with urllib.request.urlopen(req, timeout=cfg.llm_timeout) as resp:
+        for raw in resp:
+            line = raw.decode("utf-8", errors="replace").strip()
+            if not line.startswith("data:"):
+                continue
+            body = line[5:].strip()
+            if body == "[DONE]":
+                break
+            try:
+                chunk = json.loads(body)
+                delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
+                piece = delta.get("content")
+            except ValueError:
+                continue
+            if piece:
+                produced = True
+                yield piece
+    if not produced:
+        yield None
+
+
+def _stream_ollama(cfg: Config, question: str, system: str):
+    """Ollama 流式：逐行 JSON，yield response 增量。"""
+    payload = {
+        "model": cfg.llm_model,
+        "prompt": question,
+        "system": system,
+        "stream": True,
+        "options": {
+            "temperature": cfg.llm_temperature,
+            "num_predict": max(cfg.llm_max_tokens, 900),
+        },
+    }
+    req = urllib.request.Request(
+        cfg.llm_url.rstrip("/") + "/api/generate",
+        data=json.dumps(payload).encode("utf-8"),
+        headers=_headers(cfg),
+        method="POST",
+    )
+    produced = False
+    with urllib.request.urlopen(req, timeout=cfg.llm_timeout) as resp:
+        for raw in resp:
+            try:
+                chunk = json.loads(raw.decode("utf-8", errors="replace"))
+            except ValueError:
+                continue
+            piece = chunk.get("response")
+            if piece:
+                produced = True
+                yield piece
+            if chunk.get("done"):
+                break
+    if not produced:
+        yield None

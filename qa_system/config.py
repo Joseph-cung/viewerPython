@@ -268,6 +268,11 @@ class Config:
     llm_extra_params: dict[str, Any] = field(default_factory=dict)  # 原样透传给请求体
     llm_source: str = ""                # 当前生效的 profile 与配置文件来源
 
+    # Web 接口安全：api_token 为空表示不启用鉴权（保持本地/自带页面可用）；
+    # allowed_origins 为逗号分隔的 Origin 白名单，为空表示不限制来源。
+    api_token: str = ""
+    allowed_origins: tuple[str, ...] = ()
+
     cache_dir: Path = field(default_factory=lambda: Path.home() / ".qa_cache")
 
     def __post_init__(self) -> None:
@@ -391,6 +396,12 @@ class Config:
             kwargs["review_done_values"] = tuple(
                 v.strip() for v in raw_review.split(",") if v.strip()
             )
+        # Web 接口安全：token 与 Origin 白名单（都不写死在 config.py，靠 .env 注入）
+        kwargs["api_token"] = os.getenv("QA_API_TOKEN", "").strip()
+        raw_origins = os.getenv("QA_ALLOWED_ORIGINS", "")
+        kwargs["allowed_origins"] = tuple(
+            v.strip().rstrip("/") for v in raw_origins.split(",") if v.strip()
+        )
         if str(kwargs.get("important_table", "")).strip().lower() in {"0", "false", "no", "off", "none"}:
             kwargs["important_table"] = ""
         kwargs.update({k: v for k, v in overrides.items() if v is not None})
@@ -416,5 +427,7 @@ class Config:
             f"连接来源: {self.db_source or '内置默认值'}\n"
             f"大模型:   {llm}\n"
             f"配置来源: {self.llm_source or '内置默认值'}\n"
-            f"密钥:     {self.masked_key()}"
+            f"密钥:     {self.masked_key()}\n"
+            f"接口鉴权: {'已启用（页面 Basic 用户 qa / API X-API-KEY，密码均复用 QA_API_TOKEN）' if self.api_token else '未启用（开放访问）'}"
+            f"{'，Origin 白名单 ' + str(len(self.allowed_origins)) + ' 项' if self.allowed_origins else ''}"
         )

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hmac
 import json
 import socket
 import time
@@ -19,6 +21,11 @@ from .memory import Conversation
 from .nlp import _IDENTITY_RE
 
 PAGE_PATH = Path(__file__).parent / "frontend" / "index.html"
+
+# 内置页面 Basic Auth：用户名固定 qa，密码复用 QA_API_TOKEN（不新增密钥，少记一份）。
+# 浏览器对同源请求会自动带上已认证的 Basic 凭据，页面 JS 无需任何改动。
+_BASIC_USER = "qa"
+_BASIC_REALM = "NCQL QA"
 
 # ---------------------------------------------------------------------------
 # 多轮对话记忆：网页每个请求各自开数据库连接，但上下文要跨请求保留。
@@ -142,15 +149,84 @@ class Handler(BaseHTTPRequestHandler):
     def _cors_headers(self) -> None:
         """跨域响应头：前端 NCQL 面板用完整 URL 直连本服务时需要。
 
-        回显请求 Origin（而非固定 *），本地 3000 / 局域网 IP / 线上同源都能通过
-        浏览器 CORS 校验；无 Origin 的 curl/同源请求回显 *。
+        未配置 QA_ALLOWED_ORIGINS 时兼容旧行为（回显请求 Origin）；
+        配置白名单后只回显在名单内的 Origin，其余不回显，浏览器会拦截跨域读取。
         """
-        origin = self.headers.get("Origin")
-        self.send_header("Access-Control-Allow-Origin", origin or "*")
+        origin = self.headers.get("Origin") or ""
+        allowed = self.cfg.allowed_origins
+        if allowed:
+            norm = origin.rstrip("/")
+            if norm in allowed:
+                self.send_header("Access-Control-Allow-Origin", origin)
+        else:
+            self.send_header("Access-Control-Allow-Origin", origin or "*")
         self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, X-API-KEY")
         self.send_header("Access-Control-Max-Age", "86400")
+
+    def _basic_ok(self) -> bool:
+        """内置页面 Basic Auth：用户名 qa、密码复用 QA_API_TOKEN。
+
+        未配置 token 时不启用（向后兼容）。用户名/密码都用常量时间比对。
+        """
+        token = (self.cfg.api_token or "").strip()
+        if not token:
+            return True  # 未启用鉴权，页面直接放行
+        header = self.headers.get("Authorization", "")
+        if not header.lower().startswith("basic "):
+            return False
+        try:
+            raw = base64.b64decode(header.split(None, 1)[1]).decode("utf-8")
+            user, sep, pwd = raw.partition(":")
+        except (ValueError, UnicodeDecodeError, IndexError):
+            return False
+        if not sep:
+            return False
+        return hmac.compare_digest(user, _BASIC_USER) and hmac.compare_digest(pwd, token)
+
+    def _auth_ok(self) -> bool:
+        """统一鉴权：Basic（内置页面）或 X-API-KEY + Origin（viewer-web）任一通过即可。
+
+        - 未配置 QA_API_TOKEN：放行（向后兼容）；若配了 Origin 白名单仍校验。
+        - 配了 token：Basic 用户名 qa/密码 token 通过，或 X-API-KEY == token 通过。
+        - Origin 白名单只约束 X-API-KEY 这条跨域链路；Basic 是浏览器同源，不查 Origin。
+        """
+        token = (self.cfg.api_token or "").strip()
+        allowed = self.cfg.allowed_origins
+
+        if not token:
+            if allowed:
+                origin = (self.headers.get("Origin") or "").rstrip("/")
+                if origin not in allowed:
+                    return False
+            return True
+
+        # 方式一：内置页面 Basic（浏览器同源自动带凭据）
+        basic_ok = self.headers.get("Authorization", "").lower().startswith("basic ") and self._basic_ok()
+        # 方式二：viewer-web 跨域 X-API-KEY
+        apikey_ok = hmac.compare_digest(self.headers.get("X-API-KEY", ""), token)
+
+        if basic_ok:
+            return True
+        if not apikey_ok:
+            return False
+        if allowed:
+            origin = (self.headers.get("Origin") or "").rstrip("/")
+            if origin not in allowed:
+                return False
+        return True
+
+    def _unauthorized(self) -> None:
+        # 页面请求带 WWW-Authenticate，浏览器才会弹出 Basic 登录框；
+        # API 请求返回纯 JSON 401，避免前端 fetch 触发原生弹窗。
+        self.send_response(401)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(b'{"error":"unauthorized"}')))
+        self.send_header("WWW-Authenticate", f'Basic realm="{_BASIC_REALM}", charset="UTF-8"')
+        self._cors_headers()
+        self.end_headers()
+        self.wfile.write(b'{"error":"unauthorized"}')
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
         try:
@@ -165,7 +241,17 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_OPTIONS(self) -> None:
-        """浏览器 CORS 预检：POST + application/json 会先发 OPTIONS，必须放行。"""
+        """浏览器 CORS 预检：POST + application/json 会先发 OPTIONS，必须放行。
+
+        配了 Origin 白名单时，预检阶段就拒绝名单外来源；token 不在预检校验
+        （浏览器预检按规范不带自定义头），真实 POST 时再校验 X-API-KEY。
+        """
+        allowed = self.cfg.allowed_origins
+        if allowed:
+            origin = (self.headers.get("Origin") or "").rstrip("/")
+            if origin not in allowed:
+                self._send(403, b'{"error":"origin not allowed"}', "application/json; charset=utf-8")
+                return
         try:
             self.send_response(204)
             self.send_header("Content-Length", "0")
@@ -200,7 +286,12 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/api/health":
             self._send(200, b'{"ok":true}', "application/json; charset=utf-8")
-        elif parsed.path == "/api/stats":
+            return
+        # /api/stats 与主页面都走鉴权；health 保持公开供探活。
+        if not self._auth_ok():
+            self._unauthorized()
+            return
+        if parsed.path == "/api/stats":
             source = parse_qs(parsed.query).get("source", ["db"])[0]
             try:
                 data = collect_stats(self.cfg, source)
@@ -216,11 +307,14 @@ class Handler(BaseHTTPRequestHandler):
         if urlparse(self.path).path != "/api/ask":
             self._send(404, b'{"error":"not found"}', "application/json; charset=utf-8")
             return
+        if not self._auth_ok():
+            self._unauthorized()
+            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
             question = str(payload.get("question", "")).strip()
-            source = payload.get("source", "demo")
+            source = payload.get("source", "db")
             if not question:
                 raise ValueError("问题不能为空")
             # 能力自述类问题（你是谁/你能做什么）：走大模型流式生成，不预设
